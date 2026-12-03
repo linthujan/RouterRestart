@@ -1,4 +1,4 @@
-package com.linthu.router_restart
+package com.linthujan.router-restart
 
 import org.json.JSONObject
 import org.junit.After
@@ -103,6 +103,18 @@ class RouterApiTest {
         val mifi = RouterApi("http://127.0.0.1:${server.localPort}", ApiType.HIMI)
         assertThrows(RouterException::class.java) { mifi.login("admin", "x") }
         assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun modelComesFromTheTitleOrTheProductName() {
+        assertEquals("4G MIFI", modelFrom("<title>4G MIFI</title>"))
+        assertEquals(
+            "HG8245H5",
+            modelFrom("<title></title>\nvar ProductName = 'HG8245H5';\nProductName = \"Other\";"),
+        )
+        assertEquals(null, modelFrom("<html></html>"))
+        assertEquals(false, isSupported("HG8245H5"))
+        assertEquals(true, isSupported("4G MIFI"))
     }
 
     @Test

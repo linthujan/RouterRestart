@@ -1,4 +1,4 @@
-package com.linthu.router_restart
+package com.linthujan.router-restart
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager

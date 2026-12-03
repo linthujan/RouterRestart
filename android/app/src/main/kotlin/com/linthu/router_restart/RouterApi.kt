@@ -1,4 +1,4 @@
-package com.linthu.router_restart
+package com.linthujan.router-restart
 
 import org.json.JSONObject
 import java.io.IOException
@@ -28,6 +28,12 @@ fun routerHost(input: String): String? {
     val private = a == 10 || (a == 192 && b == 168) || (a == 172 && b in 16..31)
     return if (private) parts.joinToString(".") else null
 }
+
+/** The page title, or else the ProductName some pages (Huawei) put into the title by script. */
+fun modelFrom(page: String): String? =
+    listOf("<title[^>]*>([^<]*)</title>", "\\bProductName\\s*=\\s*['\"]([^'\"]*)['\"]").firstNotNullOfOrNull {
+        Regex(it, RegexOption.IGNORE_CASE).find(page)?.groupValues?.get(1)?.trim()?.take(40)?.ifEmpty { null }
+    }
 
 /** The router's web API. Plain Java networking so it can be unit tested off-device. */
 class RouterApi(
@@ -67,15 +73,14 @@ class RouterApi(
         }
     }
 
-    /** The title of the router's web page, used to name its profile. */
-    fun pageTitle(): String? = try {
+    /** The router's model, read from its home page without signing in. */
+    fun model(): String? = try {
         val c = open(URL("$baseUrl/"))
         c.connectTimeout = 3000
         c.readTimeout = 3000
         try {
             val page = c.inputStream.bufferedReader().use { it.readText() }
-            Regex("<title[^>]*>([^<]*)</title>", RegexOption.IGNORE_CASE).find(page)
-                ?.groupValues?.get(1)?.trim()?.take(40)?.ifEmpty { null }
+            modelFrom(page)
         } finally {
             c.disconnect()
         }

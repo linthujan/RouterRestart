@@ -16,7 +16,7 @@ void main() {
   final calls = <MethodCall>[];
   List<String> methods() => [for (final call in calls) call.method];
 
-  void mock(WidgetTester tester, {bool saved = true, bool countdown = false, bool needsSignIn = true}) {
+  void mock(WidgetTester tester, {bool saved = true, bool countdown = false, bool needsSignIn = true, bool supported = true}) {
     calls.clear();
     var activeId = 'a';
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(router, (
@@ -24,7 +24,7 @@ void main() {
     ) async {
       calls.add(call);
       if (call.method == 'select') activeId = call.arguments as String;
-      if (call.method == 'detect') return {'host': '10.0.0.1', 'name': 'Found router', 'needsSignIn': needsSignIn};
+      if (call.method == 'detect') return {'host': '10.0.0.1', 'name': 'Found router', 'needsSignIn': needsSignIn, 'supported': supported};
       if (call.method != 'load') return null;
       return {
         'profiles':
@@ -120,6 +120,18 @@ void main() {
     await tester.enterText(find.widgetWithText(TextField, 'IP address (optional)'), '10.0.0.2');
     await tester.pump();
     expect(find.text('Password'), findsOneWidget);
+  });
+
+  testWidgets('an unknown model shows its name and offers its web page', (tester) async {
+    mock(tester, saved: false, supported: false);
+    await tester.pumpWidget(const App());
+    await tester.pumpAndSettle();
+    expect(find.textContaining("Found router isn't supported yet"), findsOneWidget);
+    expect(find.text('Password'), findsNothing);
+    expect(find.text('Test login and save'), findsNothing);
+    await tester.tap(find.text('Open router page'));
+    expect(calls.last.method, 'openPage');
+    expect(calls.last.arguments, '10.0.0.1');
   });
 
   testWidgets('Add router opens an empty form', (tester) async {

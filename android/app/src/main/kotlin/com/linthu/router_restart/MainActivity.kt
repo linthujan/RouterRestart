@@ -1,10 +1,11 @@
-package com.linthu.router_restart
+package com.linthujan.router-restart
 
 import android.app.StatusBarManager
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.drawable.Icon
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import io.flutter.embedding.android.FlutterActivity
@@ -52,7 +53,14 @@ class MainActivity : FlutterActivity() {
                     openedFromIcon = false
                 }
                 "detect" -> RouterClient.detect(this) { host, model ->
-                    result.success(mapOf("host" to host, "name" to model, "needsSignIn" to needsSignIn(model)))
+                    result.success(mapOf("host" to host, "name" to model, "needsSignIn" to needsSignIn(model),
+                        "supported" to (model == null || isSupported(model))))
+                }
+                "openPage" -> {
+                    routerHost(call.arguments as String)?.let {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://$it/")))
+                    }
+                    result.success(null)
                 }
                 "save" -> RouterClient.save(
                     this, call.argument<String>("id"), call.argument<String>("name")!!,

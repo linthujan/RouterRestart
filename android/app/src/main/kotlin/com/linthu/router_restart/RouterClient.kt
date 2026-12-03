@@ -1,4 +1,4 @@
-package com.linthu.router_restart
+package com.linthujan.router-restart
 
 import android.content.Context
 import android.net.ConnectivityManager
@@ -52,7 +52,7 @@ object RouterClient {
             var model: String? = null
             try {
                 host = gateway(app)
-                model = host?.let { api(app, it).pageTitle() }
+                model = host?.let { api(app, it).model() }
             } catch (e: Exception) {
                 // Detection only pre-fills the form, so the user can still type the values.
             }
@@ -78,7 +78,10 @@ object RouterClient {
                 } else {
                     routerHost(address) ?: throw RouterException("Enter the router's local IP address")
                 }
-                val model = api(app, host).pageTitle()
+                val model = api(app, host).model()
+                // Never send a password to a router the app doesn't know.
+                if (model == null) throw RouterException("Can't read the router at $host. Are you on its Wi-Fi?")
+                if (!isSupported(model)) throw RouterException("$model isn't supported yet")
                 val unchanged = old != null && !old.noLogin && old.host == host && old.account == account &&
                     (old.model.isEmpty() || old.model == model)
                 val secret = if (!needsSignIn(model)) {
@@ -94,7 +97,7 @@ object RouterClient {
                 }
                 val profile = Profile(
                     old?.id ?: store.newId(), name.ifBlank { host }, host, account, secret,
-                    old?.restartOnOpen ?: true, model.orEmpty(),
+                    old?.restartOnOpen ?: true, model,
                 )
                 store.put(profile)
                 store.select(profile.id)
@@ -126,7 +129,7 @@ object RouterClient {
                 }
                 val api = api(app, profile.host, profile.model)
                 // Two routers can share an address: never send a password or restart to the wrong one.
-                if (profile.model.isNotEmpty() && api.pageTitle() != profile.model) {
+                if (profile.model.isNotEmpty() && api.model() != profile.model) {
                     throw RouterException("Can't find ${profile.model} at ${profile.host}. Are you on its Wi-Fi?")
                 }
                 val session = if (profile.noLogin) {

@@ -13,9 +13,9 @@ class App extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Router Restart',
-    theme: ThemeData(colorSchemeSeed: const Color(0xFF1565C0)),
+    theme: ThemeData(colorSchemeSeed: const Color(0xFF014BC5)),
     darkTheme: ThemeData(
-      colorSchemeSeed: const Color(0xFF1565C0),
+      colorSchemeSeed: const Color(0xFF014BC5),
       brightness: Brightness.dark,
     ),
     home: const Home(),
@@ -55,6 +55,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   final password = TextEditingController();
   List<Profile> profiles = [];
   Profile? active;
+  // A connected router the app can't restart yet, and its model.
+  String? unknownHost;
+  String unknownModel = '';
+  bool get unknownRouter =>
+      unknownHost != null &&
+      (host.text.isEmpty || host.text.trim() == unknownHost);
   // The profile open in the form; adding is true for a new one.
   Profile? edited;
   bool adding = false;
@@ -127,6 +133,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     account.text = profile?.account ?? 'admin';
     openHost = profile?.noLogin == true ? profile!.host : null;
     password.clear();
+    unknownHost = null;
   }
 
   void openForm(Profile? profile) {
@@ -146,6 +153,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       if (host.text.isEmpty) host.text = found['host'] as String? ?? '';
       if (name.text.isEmpty) name.text = found['name'] as String? ?? '';
       if (found['needsSignIn'] == false) openHost = found['host'] as String?;
+      if (found['supported'] == false) {
+        unknownHost = found['host'] as String?;
+        unknownModel = found['name'] as String? ?? 'This router';
+      }
     });
   }
 
@@ -356,7 +367,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   List<Widget> setupView() => [
     Text(
-      noLogin
+      unknownRouter
+          ? "$unknownModel isn't supported yet, so the app can't restart it. You can still restart it from its web page."
+          : noLogin
           ? 'This router model restarts without a sign-in.'
           : 'Enter the same sign-in you use on the router web page.',
     ),
@@ -377,7 +390,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         hintText: 'Found from your Wi-Fi',
       ),
     ),
-    if (!noLogin) ...[
+    if (!noLogin && !unknownRouter) ...[
       TextField(
         controller: account,
         decoration: const InputDecoration(labelText: 'Account'),
@@ -405,16 +418,22 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           style: TextStyle(color: Theme.of(context).colorScheme.error),
         ),
       ),
-    FilledButton(
-      onPressed: testing ? null : save,
-      child: Text(
-        testing
-            ? 'Checking…'
-            : noLogin
-            ? 'Save router'
-            : 'Test login and save',
+    if (unknownRouter)
+      FilledButton(
+        onPressed: () => router.invokeMethod('openPage', unknownHost),
+        child: const Text('Open router page'),
+      )
+    else
+      FilledButton(
+        onPressed: testing ? null : save,
+        child: Text(
+          testing
+              ? 'Checking…'
+              : noLogin
+              ? 'Save router'
+              : 'Test login and save',
+        ),
       ),
-    ),
     if (edited != null)
       TextButton(
         onPressed: testing ? null : () => delete(edited!),
