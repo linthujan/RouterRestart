@@ -39,7 +39,7 @@
             android:exported="false"
             android:excludeFromRecents="true"
             android:taskAffinity=""
-            android:theme="@android:style/Theme.DeviceDefault.Dialog.NoActionBar"/>
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
         <service
             android:name=".RestartTileService"
             android:exported="true"

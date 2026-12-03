@@ -17,6 +17,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var openedFromIcon = false
     private var permissionResult: MethodChannel.Result? = null
+    private var updateUrl: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Only a fresh tap on the icon counts, not a screen rebuild or a return from Recents.
@@ -68,6 +69,7 @@ class MainActivity : FlutterActivity() {
                                 )
                             },
                             "activeId" to active?.id,
+                            "hasWidget" to hasWidget(),
                             "countdown" to (openedFromIcon && active != null &&
                                 active.restartOnOpen && store.ready(active) &&
                                 wifiMismatch(active.ssid, active.bssids, RouterClient.currentWifi(this)) == null),
@@ -81,7 +83,31 @@ class MainActivity : FlutterActivity() {
                         "supported" to (model == null || isSupported(model))))
                 }
                 "askWifiName" -> askWifiName(result)
-                "follow" -> result.success(store.follow(RouterClient.currentWifi(this)))
+                "connected" -> RouterClient.connected(this) { found ->
+                    result.success(
+                        mapOf(
+                            "host" to found.host,
+                            "model" to found.model,
+                            "supported" to (found.model != null && isSupported(found.model)),
+                            "profileId" to found.profile?.id,
+                        )
+                    )
+                }
+                "checkUpdate" -> RouterClient.checkUpdate { release, reached ->
+                    val installed = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+                    val newer = release?.takeIf { isNewer(it.version, installed) }
+                    updateUrl = newer?.url
+                    result.success(
+                        mapOf("installed" to installed, "latest" to newer?.version, "reached" to reached)
+                    )
+                }
+                // Opens only the address found by the check above.
+                "update" -> {
+                    updateUrl?.let {
+                        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
+                    }
+                    result.success(null)
+                }
                 "openPage" -> {
                     routerHost(call.arguments as String)?.let {
                         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://$it/")))
@@ -96,7 +122,6 @@ class MainActivity : FlutterActivity() {
                         "linkedin" -> "https://www.linkedin.com/in/linthujan/"
                         "instagram" -> "https://www.instagram.com/linthujan_v/"
                         "source" -> repo
-                        "updates" -> "$repo/releases"
                         "problem" -> "$repo/issues/new"
                         "router" -> "$repo/issues/new?title=Router+support:+"
                         else -> null
@@ -151,6 +176,10 @@ class MainActivity : FlutterActivity() {
         ) {}
         return true
     }
+
+    /** One button serves every router, so one is enough. */
+    private fun hasWidget(): Boolean = getSystemService(AppWidgetManager::class.java)
+        .getAppWidgetIds(ComponentName(this, RestartWidget::class.java)).isNotEmpty()
 
     private fun addWidget(): Boolean {
         if (Build.VERSION.SDK_INT < 26) return false

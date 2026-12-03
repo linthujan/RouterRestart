@@ -76,6 +76,36 @@ object RouterClient {
         }
     }
 
+    /** Reads the connected router and finds its saved profile. */
+    fun connected(context: Context, done: (Connected) -> Unit) {
+        val app = context.applicationContext
+        thread {
+            var host: String? = null
+            var model: String? = null
+            var profile: Profile? = null
+            try {
+                host = gateway(app)
+                model = host?.let { api(app, it).model() }
+                if (host != null && model != null && isSupported(model)) {
+                    val store = ProfileStore(app)
+                    profile = pickProfile(store.all(), host, model, currentWifi(app), store.active()?.id)
+                }
+            } catch (e: Exception) {
+                // What stayed unknown is reported as such.
+            }
+            val found = Connected(host, model, profile)
+            main.post { done(found) }
+        }
+    }
+
+    /** [done] gets the newest release, and false when GitHub couldn't be asked. */
+    fun checkUpdate(done: (Release?, Boolean) -> Unit) {
+        thread {
+            val result = runCatching { latestRelease() }
+            main.post { done(result.getOrNull(), result.isSuccess) }
+        }
+    }
+
     private fun message(e: Exception) =
         if (e is RouterException) e.message!! else "Can't reach the router. Are you on its Wi-Fi?"
 

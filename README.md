@@ -12,10 +12,11 @@
 
 - **Restart from anywhere:** Quick Settings tile, home screen button, long-press shortcut or the app icon.
 - **Safe by default:** the tile, button and shortcut ask first. The app icon can restart after a 5-second countdown with **Cancel**, and you can turn that off.
-- **Several routers:** save a profile for each one. The app picks the profile that matches the Wi-Fi you are on.
+- **Several routers:** save a profile for each one. The tile, button and app use the router you are connected to, so there is nothing to choose.
+- **Update check:** the app tells you when a newer release is on GitHub.
 - **Hard to hit the wrong router:** each profile remembers the model, Wi-Fi name and access point.
 - **Auto-detect:** fills in the router's address and name from your connection.
-- **Local only:** the app talks to your router over Wi-Fi. No servers, accounts, ads or analytics.
+- **No tracking:** no accounts, ads or analytics. The only internet request is the update check to GitHub.
 
 ## Supported routers
 
@@ -66,7 +67,7 @@ Your internet drops for a minute or two while the router restarts.
 
 | Permission | Why |
 |---|---|
-| Internet, network state | To reach the router over Wi-Fi |
+| Internet, network state | To reach the router over Wi-Fi, and to check GitHub for updates |
 | Wi-Fi state, location | Android only reveals the Wi-Fi name and access point with location access |
 
 Location is used only to tell your routers apart. If you refuse it, or location is switched off, the app can check only the router's address and model.
@@ -127,6 +128,8 @@ The tests use fake routers, so nothing real is restarted. Run `flutter build apk
 2. Run the tests, then `flutter build apk --release`.
 3. Commit and push.
 4. On GitHub, open [New release](https://github.com/linthujan/RouterRestart/releases/new), create a tag such as `v1.0.1`, attach `app-release.apk`, describe the changes and publish.
+
+The app compares the release tag with `version`, so the tag must be `v` followed by that version. Attach the APK so **Update** can download it.
 
 Build every release with the same signing key. Android will not install an update signed with a different one.
 

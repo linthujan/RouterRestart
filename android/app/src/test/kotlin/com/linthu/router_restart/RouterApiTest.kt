@@ -5,6 +5,8 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import java.net.ServerSocket
 import java.net.Socket
@@ -153,5 +155,39 @@ class RouterApiTest {
         val error = assertThrows(RouterException::class.java) { api.login("admin", "x") }
         assertEquals("Wrong password", error.message)
         assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun picksTheProfileOfTheConnectedRouter() {
+        fun saved(id: String, ssid: String, bssid: String, model: String = "4G MIFI") =
+            Profile(id, id, "192.168.0.1", "admin", "", model = model, ssid = ssid, bssids = listOf(bssid))
+        val all = listOf(saved("a", "Home", "aa"), saved("b", "Office", "bb"), saved("c", "Home", "cc"))
+        fun pick(wifi: Wifi, selected: String? = "a", model: String = "4G MIFI") =
+            pickProfile(all, "192.168.0.1", model, wifi, selected)?.id
+
+        assertEquals("b", pick(Wifi("Office", "bb")))
+        assertEquals("c", pick(Wifi("Home", "cc")))
+        assertEquals(null, pick(Wifi("Cafe", "dd")))
+        assertEquals(null, pick(Wifi("Home", "aa"), model = "UFI-JZ_V3.0.0"))
+        // Without location permission the Wi-Fi is unknown, so the selected profile is used.
+        assertEquals("b", pick(Wifi(), selected = "b"))
+    }
+
+    @Test
+    fun saysWhyTheConnectedRouterCannotRestart() {
+        assertEquals("HG8245H5 isn't supported yet.", connectedProblem(Connected("192.168.1.1", "HG8245H5", null), false))
+        assertEquals("Connect to your router's Wi-Fi first.", connectedProblem(Connected(null, null, null), false))
+    }
+
+    @Test
+    fun findsNewerReleasesFromThisProjectOnly() {
+        assertTrue(isNewer("v1.1.0", "1.0.0"))
+        assertTrue(isNewer("1.10", "1.9.3"))
+        assertFalse(isNewer("v1.0.0", "1.0.0"))
+        val repo = "https://github.com/linthujan/RouterRestart"
+        val reply = """{"tag_name":"v1.1.0","html_url":"$repo/releases/tag/v1.1.0",
+            "assets":[{"browser_download_url":"$repo/releases/download/v1.1.0/app-release.apk"}]}"""
+        assertEquals(Release("1.1.0", "$repo/releases/download/v1.1.0/app-release.apk"), releaseFrom(reply))
+        assertEquals(null, releaseFrom("""{"tag_name":"v9","html_url":"https://example.com/x.apk"}"""))
     }
 }

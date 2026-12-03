@@ -1,3 +1,4 @@
 <resources>
     <string name="shortcut_restart">Restart router</string>
+    <string name="widget_label">Restart</string>
 </resources>

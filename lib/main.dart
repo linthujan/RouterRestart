@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'about.dart';
+
 const router = MethodChannel('router');
 
 /// The blue of the app icon.
@@ -47,6 +49,25 @@ ThemeData appTheme(Brightness brightness) {
         shape: rounded,
       ),
     ),
+  );
+}
+
+/// The app icon's symbol on its blue.
+class AppLogo extends StatelessWidget {
+  const AppLogo({super.key, required this.size});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    padding: EdgeInsets.all(size / 7),
+    decoration: BoxDecoration(
+      color: brand,
+      borderRadius: BorderRadius.circular(size / 4),
+    ),
+    child: Image.asset('assets/logo.png'),
   );
 }
 
@@ -116,6 +137,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   String? unknownHost;
   String unknownModel = '';
   String status = '';
+  // The connected router when no profile fits it, and a newer app version.
+  Map<String, dynamic>? other;
+  String? latest;
+  bool hasWidget = false;
   int countdown = 0;
   Timer? timer;
 
@@ -135,25 +160,52 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         restarting = !(call.arguments['finished'] as bool);
       });
     });
-    load();
+    start();
+  }
+
+  Future<void> start() async {
+    await load();
+    if (!loaded) return;
+    await checkConnected();
+    final found = await router.invokeMapMethod<String, dynamic>('checkUpdate');
+    if (mounted) setState(() => latest = found?['latest'] as String?);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      followWifi();
+      refresh();
     } else if (countdown > 0) {
       // Leaving the app during the countdown must not restart the router.
       cancelCountdown();
     }
   }
 
-  /// After coming back, shows the router of the Wi-Fi the phone is on now.
-  Future<void> followWifi() async {
-    if (!loaded || adding || edited != null || restarting || countdown > 0) {
+  bool get idle =>
+      loaded && !adding && edited == null && !restarting && countdown == 0;
+
+  /// After coming back, the phone may be on another Wi-Fi.
+  Future<void> refresh() async {
+    if (!idle) return;
+    await load();
+    await checkConnected();
+  }
+
+  /// Shows the profile of the connected router, or says why there is none.
+  Future<void> checkConnected() async {
+    if (!loaded || adding || edited != null || restarting) return;
+    final found = await router.invokeMapMethod<String, dynamic>('connected');
+    if (!mounted || found == null || adding || edited != null || restarting) {
       return;
     }
-    if (await router.invokeMethod<bool>('follow') == true) {
+    final id = found['profileId'] as String?;
+    final unknown = id == null && found['model'] != null;
+    setState(() => other = unknown ? found : null);
+    // Never count down to a restart while connected to some other router.
+    if (unknown) cancelCountdown();
+    if (id != null && id != active?.id) {
+      cancelCountdown();
+      await router.invokeMethod('select', id);
       status = '';
       await load();
     }
@@ -171,6 +223,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() {
       loaded = true;
+      hasWidget = data['hasWidget'] == true;
       profiles = [
         for (final map in data['profiles'] as List) Profile(map as Map),
       ];
@@ -318,6 +371,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     testing = false;
     status = 'Saved.';
     password.clear();
+    other = null;
     await load();
   }
 
@@ -397,9 +451,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 : ListView(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                   children: [
+                    if (latest != null) updateNotice(),
                     ...form ? setupView() : mainView(),
-                    const SizedBox(height: 24),
-                    credit(),
+                    const SizedBox(height: 16),
+                    aboutButton(),
                   ],
                 ),
       ),
@@ -441,16 +496,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final theme = Theme.of(context);
     return Column(
       children: [
-        Container(
-          width: 88,
-          height: 88,
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: brand,
-            borderRadius: BorderRadius.circular(24),
-          ),
-          child: Image.asset('assets/logo.png'),
-        ),
+        const AppLogo(size: 88),
         const SizedBox(height: 16),
         Text(
           title,
@@ -645,56 +691,58 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     );
   }
 
-  /// Who made the app; tapping it shows their links.
-  Widget credit() => Center(
+  Widget aboutButton() => Center(
     child: TextButton.icon(
       onPressed: () {
         cancelCountdown();
-        showAbout();
+        showAboutSheet(context);
       },
-      icon: const Icon(Icons.code),
-      label: const Text('Developed by Linthujan'),
+      icon: const Icon(Icons.info_outline),
+      label: const Text('About'),
     ),
   );
 
-  Future<void> showAbout() => showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
-    builder:
-        (context) => SafeArea(
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Developed by Linthujan',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 8),
-                // The keys match the fixed addresses on the Android side.
-                for (final (key, icon, title) in const [
-                  ('github', Icons.person_outline, 'GitHub'),
-                  ('linkedin', Icons.work_outline, 'LinkedIn'),
-                  ('instagram', Icons.photo_camera_outlined, 'Instagram'),
-                  ('source', Icons.code, 'Source code'),
-                  ('updates', Icons.system_update_outlined, 'Check for updates'),
-                  ('problem', Icons.bug_report_outlined, 'Report a problem'),
-                  ('router', Icons.add_circle_outline, 'Request router support'),
-                ])
-                  ListTile(
-                    leading: Icon(icon),
-                    title: Text(title),
-                    trailing: const Icon(Icons.open_in_new),
-                    onTap: () => router.invokeMethod('openLink', key),
-                  ),
-              ],
-            ),
+  /// A card with one thing to do about it.
+  Widget notice(IconData icon, String text, String action, VoidCallback onTap) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Card(
+          color: Theme.of(context).colorScheme.secondaryContainer,
+          child: ListTile(
+            leading: Icon(icon),
+            title: Text(text),
+            trailing: FilledButton(onPressed: onTap, child: Text(action)),
           ),
         ),
+      );
+
+  Widget updateNotice() => notice(
+    Icons.system_update_outlined,
+    'Version $latest is available',
+    'Update',
+    () => router.invokeMethod('update'),
   );
 
+  /// The connected router, when it isn't one of the saved ones.
+  Widget otherNotice() {
+    final model = other!['model'] as String;
+    return other!['supported'] == true
+        ? notice(
+          Icons.router_outlined,
+          "Connected to $model, which isn't saved yet",
+          'Add',
+          () => openForm(null),
+        )
+        : notice(
+          Icons.warning_amber_outlined,
+          "Connected to $model, which isn't supported yet",
+          'Open page',
+          () => router.invokeMethod('openPage', other!['host']),
+        );
+  }
+
   List<Widget> mainView() => [
+    if (other != null) otherNotice(),
     Card(
       child: ListTile(
         leading: const Icon(Icons.router_outlined),
@@ -739,6 +787,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               router.invokeMethod('setRestartOnOpen', value);
             },
           ),
+          const ListTile(
+            dense: true,
+            title: Text('Shortcuts restart whichever router you are on'),
+          ),
           ListTile(
             leading: const Icon(Icons.dashboard_customize_outlined),
             title: const Text('Add Quick Settings button'),
@@ -751,13 +803,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           ),
           ListTile(
             leading: const Icon(Icons.widgets_outlined),
-            title: const Text('Add home screen button'),
-            trailing: const Icon(Icons.chevron_right),
+            title: Text(
+              hasWidget ? 'Home screen button added' : 'Add home screen button',
+            ),
+            trailing: Icon(hasWidget ? Icons.check : Icons.chevron_right),
             onTap:
-                () => add(
-                  'addWidget',
-                  'Long-press the home screen, open Widgets, pick Router Restart.',
-                ),
+                hasWidget
+                    ? null
+                    : () => add(
+                      'addWidget',
+                      'Long-press the home screen, open Widgets, pick Router Restart.',
+                    ),
           ),
         ],
       ),

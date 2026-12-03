@@ -1,8 +1,14 @@
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
-    android:layout_width="match_parent" android:layout_height="match_parent">
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:gravity="center" android:orientation="vertical">
     <ImageView
-        android:layout_width="56dp" android:layout_height="56dp" android:layout_gravity="center"
-        android:background="@drawable/widget_bg" android:padding="12dp"
-        android:src="@drawable/ic_restart" android:contentDescription="@string/shortcut_restart"/>
-</FrameLayout>
+        android:layout_width="48dp" android:layout_height="48dp"
+        android:background="@drawable/widget_bg" android:padding="10dp"
+        android:src="@drawable/ic_restart" android:importantForAccessibility="no"/>
+    <TextView
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" android:maxLines="1" android:ellipsize="end"
+        android:text="@string/widget_label" android:textColor="#FFFFFF" android:textSize="12sp"
+        android:shadowColor="#CC000000" android:shadowRadius="4" android:shadowDy="1"/>
+</LinearLayout>
