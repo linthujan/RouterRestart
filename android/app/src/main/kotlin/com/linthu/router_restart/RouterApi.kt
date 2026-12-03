@@ -10,15 +10,15 @@ class RouterException(message: String) : IOException(message)
 
 data class Session(val token: String, val userId: String, val name: String)
 
-const val DEFAULT_HOST = "192.168.100.1"
+/** For routers that restart without a sign-in. */
+val NO_SIGN_IN = Session("", "", "")
 
 /**
- * Blank means the default address. Returns null for anything that is not a private network
+ * Returns null for anything that is not a private network
  * address, so a password can never be sent in plain text across the internet.
  */
 fun routerHost(input: String): String? {
     val text = input.trim().removePrefix("http://").trimEnd('/')
-    if (text.isEmpty()) return DEFAULT_HOST
     val parts = text.split(".").map { part ->
         part.takeIf { it.length in 1..3 && it.all { c -> c in '0'..'9' } }?.toInt()?.takeIf { it <= 255 }
             ?: return null
@@ -31,18 +31,15 @@ fun routerHost(input: String): String? {
 
 /** The router's web API. Plain Java networking so it can be unit tested off-device. */
 class RouterApi(
-    private val baseUrl: String = "http://$DEFAULT_HOST",
+    private val baseUrl: String,
     private val open: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
 ) {
     fun login(account: String, password: String): Session {
         val body = post("loginInfo/loginWithPwd2PC", mapOf("account" to account, "pwd" to password), null)
         val token = body.optString("token")
-        if (body.optInt("code", 1) != 1) {
+        // Some accounts (admin) get code 1 and no token. The router's own web page accepts that.
+        if (body.optInt("code", if (token.isEmpty()) 0 else 1) != 1) {
             throw RouterException(body.optString("msg").ifEmpty { "Sign-in failed. Check the password." })
-        }
-        // Seen in the field: code 1 and a success message, but nothing to authorise a restart with.
-        if (token.isEmpty()) {
-            throw RouterException("The router accepted the sign-in but sent no session key. Check the account name (usually useradmin)")
         }
         return Session(token, body.optString("userId"), body.optString("nick"))
     }
@@ -53,6 +50,22 @@ class RouterApi(
         if (body.optInt("code") != 1) {
             throw RouterException(body.optString("msg").ifEmpty { "The router refused to restart." })
         }
+    }
+
+    /** The title of the router's web page, used to name its profile. */
+    fun pageTitle(): String? = try {
+        val c = open(URL("$baseUrl/"))
+        c.connectTimeout = 3000
+        c.readTimeout = 3000
+        try {
+            val page = c.inputStream.bufferedReader().use { it.readText() }
+            Regex("<title[^>]*>([^<]*)</title>", RegexOption.IGNORE_CASE).find(page)
+                ?.groupValues?.get(1)?.trim()?.take(40)?.ifEmpty { null }
+        } finally {
+            c.disconnect()
+        }
+    } catch (e: IOException) {
+        null
     }
 
     fun isReachable(): Boolean = try {
@@ -78,10 +91,11 @@ class RouterApi(
             c.instanceFollowRedirects = false
             c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8")
             if (session != null) {
-                c.setRequestProperty("authorization", session.token)
-                c.setRequestProperty("uid", session.userId)
-                if (session.name.isNotEmpty() && session.name.all { it.code in 32..126 }) {
-                    c.setRequestProperty("name", session.name)
+                // "undefined" is what the router's web page sends when it has no value.
+                c.setRequestProperty("authorization", session.token.ifEmpty { "undefined" })
+                c.setRequestProperty("uid", session.userId.ifEmpty { "undefined" })
+                if (session.name.all { it.code in 32..126 }) {
+                    c.setRequestProperty("name", session.name.ifEmpty { "undefined" })
                 }
             }
             val data = form.entries.joinToString("&") {

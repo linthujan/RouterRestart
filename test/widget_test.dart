@@ -16,7 +16,7 @@ void main() {
   final calls = <MethodCall>[];
   List<String> methods() => [for (final call in calls) call.method];
 
-  void mock(WidgetTester tester, {bool saved = true, bool countdown = false}) {
+  void mock(WidgetTester tester, {bool saved = true, bool countdown = false, bool needsSignIn = true}) {
     calls.clear();
     var activeId = 'a';
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(router, (
@@ -24,6 +24,7 @@ void main() {
     ) async {
       calls.add(call);
       if (call.method == 'select') activeId = call.arguments as String;
+      if (call.method == 'detect') return {'host': '10.0.0.1', 'name': 'Found router', 'needsSignIn': needsSignIn};
       if (call.method != 'load') return null;
       return {
         'profiles':
@@ -55,16 +56,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Test login and save'), findsOneWidget);
     expect(find.text('IP address (optional)'), findsOneWidget);
-    expect(methods(), ['load']);
+    expect(methods(), ['load', 'detect']);
+    expect(find.text('10.0.0.1'), findsOneWidget);
+    expect(find.text('Found router'), findsOneWidget);
   });
 
-  testWidgets('icon tap restarts the active router after 3 seconds', (
+  testWidgets('icon tap restarts the active router after 5 seconds', (
     tester,
   ) async {
     mock(tester, countdown: true);
     await tester.pumpWidget(const App());
     await tester.pump();
-    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 4));
     expect(methods(), isNot(contains('restart')));
     await tester.pump(const Duration(seconds: 1));
     expect(calls.where((c) => c.method == 'restart').map((c) => c.arguments), [
@@ -77,7 +80,7 @@ void main() {
     await tester.pumpWidget(const App());
     await tester.pump();
     await tester.tap(find.text('Cancel'));
-    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 7));
     expect(methods(), isNot(contains('restart')));
   });
 
@@ -98,6 +101,25 @@ void main() {
     await tester.pump();
     expect(calls.last.method, 'restart');
     expect(calls.last.arguments, 'b');
+  });
+
+  testWidgets('a model without sign-in asks for no password', (tester) async {
+    mock(tester, saved: false, needsSignIn: false);
+    await tester.pumpWidget(const App());
+    await tester.pumpAndSettle();
+    expect(find.text('Password'), findsNothing);
+    await tester.tap(find.text('Save router'));
+    await tester.pump();
+    expect(methods(), contains('save'));
+  });
+
+  testWidgets('typing another address asks for a sign-in again', (tester) async {
+    mock(tester, saved: false, needsSignIn: false);
+    await tester.pumpWidget(const App());
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'IP address (optional)'), '10.0.0.2');
+    await tester.pump();
+    expect(find.text('Password'), findsOneWidget);
   });
 
   testWidgets('Add router opens an empty form', (tester) async {

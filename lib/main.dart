@@ -36,6 +36,7 @@ class Profile {
       host = map['host'] as String,
       account = map['account'] as String,
       saved = map['saved'] as bool,
+      noLogin = map['noLogin'] == true,
       restartOnOpen = map['restartOnOpen'] as bool;
 
   final String id;
@@ -43,6 +44,7 @@ class Profile {
   final String host;
   final String account;
   final bool saved;
+  final bool noLogin;
   bool restartOnOpen;
 }
 
@@ -59,6 +61,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   bool loaded = false;
   bool unsupported = false;
   bool testing = false;
+  // The address whose router model needs no sign-in, if the form knows one.
+  String? openHost;
+  bool get noLogin =>
+      openHost != null && (host.text.isEmpty || host.text.trim() == openHost);
   bool restarting = false;
   String status = '';
   int countdown = 0;
@@ -109,6 +115,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         if (adding) fillForm(null);
       }
     });
+    if (adding) detect();
     if (data['countdown'] as bool) startCountdown();
   }
 
@@ -118,6 +125,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     name.text = profile?.name ?? '';
     host.text = profile?.host ?? '';
     account.text = profile?.account ?? 'admin';
+    openHost = profile?.noLogin == true ? profile!.host : null;
     password.clear();
   }
 
@@ -126,6 +134,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     setState(() {
       status = '';
       fillForm(profile);
+    });
+    if (profile == null) detect();
+  }
+
+  /// Pre-fills a new profile from the connected router, keeping anything already typed.
+  Future<void> detect() async {
+    final found = await router.invokeMapMethod<String, dynamic>('detect');
+    if (!mounted || !adding || found == null) return;
+    setState(() {
+      if (host.text.isEmpty) host.text = found['host'] as String? ?? '';
+      if (name.text.isEmpty) name.text = found['name'] as String? ?? '';
+      if (found['needsSignIn'] == false) openHost = found['host'] as String?;
     });
   }
 
@@ -143,7 +163,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   void startCountdown() {
-    setState(() => countdown = 3);
+    setState(() => countdown = 5);
     timer = Timer.periodic(const Duration(seconds: 1), (_) {
       setState(() => countdown--);
       if (countdown == 0) restart();
@@ -335,7 +355,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   );
 
   List<Widget> setupView() => [
-    const Text('Enter the same sign-in you use on the router web page.'),
+    Text(
+      noLogin
+          ? 'This router model restarts without a sign-in.'
+          : 'Enter the same sign-in you use on the router web page.',
+    ),
     const SizedBox(height: 16),
     TextField(
       controller: name,
@@ -346,26 +370,31 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ),
     TextField(
       controller: host,
+      onChanged: (_) => setState(() {}),
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       decoration: const InputDecoration(
         labelText: 'IP address (optional)',
-        hintText: '192.168.100.1',
+        hintText: 'Found from your Wi-Fi',
       ),
     ),
-    TextField(
-      controller: account,
-      decoration: const InputDecoration(labelText: 'Account'),
-    ),
-    TextField(
-      controller: password,
-      obscureText: true,
-      decoration: InputDecoration(
-        labelText: 'Password',
-        helperText:
-            edited?.saved == true ? 'Leave blank to keep the saved one' : null,
+    if (!noLogin) ...[
+      TextField(
+        controller: account,
+        decoration: const InputDecoration(labelText: 'Account'),
       ),
-      onSubmitted: (_) => save(),
-    ),
+      TextField(
+        controller: password,
+        obscureText: true,
+        decoration: InputDecoration(
+          labelText: 'Password',
+          helperText:
+              edited?.saved == true && !edited!.noLogin
+                  ? 'Leave blank to keep the saved one'
+                  : null,
+        ),
+        onSubmitted: (_) => save(),
+      ),
+    ],
     const SizedBox(height: 16),
     if (status.isNotEmpty)
       Padding(
@@ -378,7 +407,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       ),
     FilledButton(
       onPressed: testing ? null : save,
-      child: Text(testing ? 'Signing in…' : 'Test login and save'),
+      child: Text(
+        testing
+            ? 'Checking…'
+            : noLogin
+            ? 'Save router'
+            : 'Test login and save',
+      ),
     ),
     if (edited != null)
       TextButton(
@@ -425,7 +460,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     const SizedBox(height: 32),
     SwitchListTile(
       title: const Text('Restart when I tap the app icon'),
-      subtitle: const Text('3-second countdown with Cancel'),
+      subtitle: const Text('5-second countdown with Cancel'),
       value: active!.restartOnOpen,
       onChanged: (value) {
         cancelCountdown();

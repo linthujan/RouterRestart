@@ -49,7 +49,7 @@ class RouterApiTest {
 
     @Test
     fun onlyLocalAddressesAreAccepted() {
-        assertEquals("192.168.100.1", routerHost("  "))
+        assertEquals(null, routerHost("  "))
         assertEquals("192.168.1.1", routerHost("http://192.168.1.1/"))
         assertEquals("10.0.0.1", routerHost("10.0.0.1"))
         assertEquals("172.16.0.1", routerHost("172.16.0.1"))
@@ -70,11 +70,29 @@ class RouterApiTest {
     }
 
     @Test
-    fun successWithoutATokenIsExplained() {
+    fun successWithoutATokenStillRestarts() {
         loginReply = """{"code":1,"data":"","msg":"ok"}"""
-        val error = assertThrows(RouterException::class.java) { api.login("useradmin", "x") }
-        assertEquals("The router accepted the sign-in but sent no session key. Check the account name (usually useradmin)", error.message)
-        assertEquals(1, requests.size)
+        api.restart(api.login("admin", "x"))
+        assertEquals("/api/system/fun?locale=en type=0 auth=undefined", requests.last())
+    }
+
+    @Test
+    fun onlyListedModelsSkipSignIn() {
+        assertEquals(false, needsSignIn("UFI-JZ_V3.0.0"))
+        assertEquals(true, needsSignIn("Another router"))
+        assertEquals(true, needsSignIn(null))
+    }
+
+    @Test
+    fun restartWithoutSignInSendsOneRequest() {
+        api.restart(NO_SIGN_IN)
+        assertEquals(listOf("/api/system/fun?locale=en type=0 auth=undefined"), requests)
+    }
+
+    @Test
+    fun replyWithoutCodeOrTokenIsAFailure() {
+        loginReply = "{}"
+        assertThrows(RouterException::class.java) { api.login("admin", "x") }
     }
 
     @Test

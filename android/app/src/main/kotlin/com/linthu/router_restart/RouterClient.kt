@@ -2,11 +2,13 @@ package com.linthu.router_restart
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.Inet4Address
 import kotlin.concurrent.thread
 
 /** Runs router calls off the main thread, always over Wi-Fi. */
@@ -16,17 +18,47 @@ object RouterClient {
     @Volatile
     private var restarting = false
 
-    private fun api(context: Context, host: String) = RouterApi("http://$host", open = { url ->
-        // Without internet on the router, Android would otherwise send this over mobile data.
+    private fun wifi(context: Context): Network? {
         val manager = context.getSystemService(ConnectivityManager::class.java)
         @Suppress("DEPRECATION")
-        val wifi = manager.allNetworks.firstOrNull {
+        return manager.allNetworks.firstOrNull {
             val caps = manager.getNetworkCapabilities(it)
             caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
                 !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-        } ?: throw RouterException("Connect to the router's Wi-Fi first")
-        wifi.openConnection(url) as HttpURLConnection
+        }
+    }
+
+    /** The router of the connected Wi-Fi, or null when there is none. */
+    fun gateway(context: Context): String? {
+        val network = wifi(context) ?: return null
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        val address = manager.getLinkProperties(network)?.routes
+            ?.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }
+            ?.gateway?.hostAddress
+        return address?.let(::routerHost)
+    }
+
+    private fun api(context: Context, host: String) = RouterApi("http://$host", open = { url ->
+        // Without internet on the router, Android would otherwise send this over mobile data.
+        val network = wifi(context) ?: throw RouterException("Connect to the router's Wi-Fi first")
+        network.openConnection(url) as HttpURLConnection
     })
+
+    /** [done] gets the connected router's address and model (page title); either may be null. */
+    fun detect(context: Context, done: (host: String?, model: String?) -> Unit) {
+        val app = context.applicationContext
+        thread {
+            var host: String? = null
+            var model: String? = null
+            try {
+                host = gateway(app)
+                model = host?.let { api(app, it).pageTitle() }
+            } catch (e: Exception) {
+                // Detection only pre-fills the form, so the user can still type the values.
+            }
+            main.post { done(host, model) }
+        }
+    }
 
     private fun message(e: Exception) =
         if (e is RouterException) e.message!! else "Can't reach the router. Are you on its Wi-Fi?"
@@ -41,10 +73,17 @@ object RouterClient {
             val error = try {
                 val store = ProfileStore(app)
                 val old = store.get(id)
-                val host = routerHost(address)
-                    ?: throw RouterException("Enter a local address such as $DEFAULT_HOST")
-                val unchanged = old != null && old.host == host && old.account == account
-                val secret = if (password.isEmpty()) {
+                val host = if (address.isBlank()) {
+                    gateway(app) ?: throw RouterException("Connect to the router's Wi-Fi, or enter its IP address")
+                } else {
+                    routerHost(address) ?: throw RouterException("Enter the router's local IP address")
+                }
+                val model = api(app, host).pageTitle()
+                val unchanged = old != null && !old.noLogin && old.host == host && old.account == account
+                val secret = if (!needsSignIn(model)) {
+                    // Nothing to test without restarting; reading the model showed the router answers.
+                    ""
+                } else if (password.isEmpty()) {
                     // A saved password is never sent to a different address or account.
                     if (!unchanged) throw RouterException("Enter the password")
                     old!!.secret
@@ -54,7 +93,7 @@ object RouterClient {
                 }
                 val profile = Profile(
                     old?.id ?: store.newId(), name.ifBlank { host }, host, account, secret,
-                    old?.restartOnOpen ?: true,
+                    old?.restartOnOpen ?: true, model.orEmpty(),
                 )
                 store.put(profile)
                 store.select(profile.id)
@@ -81,11 +120,20 @@ object RouterClient {
             try {
                 val store = ProfileStore(app)
                 val profile = store.get(profileId)
-                val password = profile?.let(store::password)
-                    ?: throw RouterException("Open the app and save the password first")
+                if (profile == null || !store.ready(profile)) {
+                    throw RouterException("Open the app and save the router first")
+                }
                 val api = api(app, profile.host)
-                report("Signing in…")
-                val session = api.login(profile.account, password)
+                val session = if (profile.noLogin) {
+                    // No password guards this request, so make sure it is still the same router.
+                    if (api.pageTitle() != profile.model) {
+                        throw RouterException("Can't find ${profile.model} at ${profile.host}. Are you on its Wi-Fi?")
+                    }
+                    NO_SIGN_IN
+                } else {
+                    report("Signing in…")
+                    api.login(profile.account, store.password(profile)!!)
+                }
                 report("Restarting…")
                 api.restart(session)
                 report("Restart sent. Waiting for the router…")

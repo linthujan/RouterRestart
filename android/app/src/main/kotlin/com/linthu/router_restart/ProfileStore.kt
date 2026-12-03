@@ -20,10 +20,13 @@ data class Profile(
     val account: String,
     val secret: String,
     val restartOnOpen: Boolean = true,
-)
+    val model: String = "",
+) {
+    val noLogin: Boolean get() = !needsSignIn(model)
+}
 
 /** Router profiles; each password is encrypted with a key held in Android Keystore. */
-class ProfileStore(context: Context) {
+class ProfileStore(private val context: Context) {
     private val prefs = context.getSharedPreferences("router", Context.MODE_PRIVATE)
 
     init {
@@ -36,6 +39,7 @@ class ProfileStore(context: Context) {
             Profile(
                 it.getString("id"), it.getString("name"), it.getString("host"),
                 it.getString("account"), it.getString("secret"), it.getBoolean("restartOnOpen"),
+                it.optString("model"),
             )
         }
     }
@@ -60,6 +64,9 @@ class ProfileStore(context: Context) {
 
     fun newId(): String = UUID.randomUUID().toString()
 
+    /** True when the profile has all it needs to restart. */
+    fun ready(profile: Profile): Boolean = profile.noLogin || password(profile) != null
+
     fun password(profile: Profile): String? = try {
         val (iv, data) = profile.secret.split(":").map { Base64.decode(it, Base64.NO_WRAP) }
         val cipher = Cipher.getInstance(TRANSFORM)
@@ -82,7 +89,7 @@ class ProfileStore(context: Context) {
             json.put(
                 JSONObject().put("id", it.id).put("name", it.name).put("host", it.host)
                     .put("account", it.account).put("secret", it.secret)
-                    .put("restartOnOpen", it.restartOnOpen)
+                    .put("restartOnOpen", it.restartOnOpen).put("model", it.model)
             )
         }
         prefs.edit().putString("profiles", json.toString()).apply()
@@ -91,9 +98,11 @@ class ProfileStore(context: Context) {
     /** Turns the single sign-in saved by the first version into a profile. */
     private fun migrate() {
         val secret = prefs.getString("password", null) ?: return
+        // The first version stored no address. Wait until a router's Wi-Fi is connected.
+        val host = RouterClient.gateway(context) ?: return
         put(
             Profile(
-                newId(), "My router", DEFAULT_HOST,
+                newId(), "My router", host,
                 prefs.getString("account", null) ?: "admin", secret,
                 prefs.getBoolean("restartOnOpen", true),
             )

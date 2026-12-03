@@ -13,7 +13,7 @@ class ConfirmActivity : Activity() {
         super.onCreate(savedInstanceState)
         val store = ProfileStore(this)
         val profile = store.active()
-        if (profile == null || store.password(profile) == null) {
+        if (profile == null || !store.ready(profile)) {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             finish()
             return

@@ -39,16 +39,20 @@ class MainActivity : FlutterActivity() {
                                     "name" to it.name,
                                     "host" to it.host,
                                     "account" to it.account,
-                                    "saved" to (store.password(it) != null),
+                                    "saved" to store.ready(it),
+                                    "noLogin" to it.noLogin,
                                     "restartOnOpen" to it.restartOnOpen,
                                 )
                             },
                             "activeId" to active?.id,
                             "countdown" to (openedFromIcon && active != null &&
-                                active.restartOnOpen && store.password(active) != null),
+                                active.restartOnOpen && store.ready(active)),
                         )
                     )
                     openedFromIcon = false
+                }
+                "detect" -> RouterClient.detect(this) { host, model ->
+                    result.success(mapOf("host" to host, "name" to model, "needsSignIn" to needsSignIn(model)))
                 }
                 "save" -> RouterClient.save(
                     this, call.argument<String>("id"), call.argument<String>("name")!!,
