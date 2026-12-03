@@ -1,4 +1,4 @@
-package com.linthujan.router-restart
+package com.linthujan.router_restart
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
@@ -21,6 +21,8 @@ data class Profile(
     val secret: String,
     val restartOnOpen: Boolean = true,
     val model: String = "",
+    val ssid: String = "",
+    val bssids: List<String> = emptyList(),
 ) {
     val noLogin: Boolean get() = !needsSignIn(model)
 }
@@ -39,7 +41,8 @@ class ProfileStore(private val context: Context) {
             Profile(
                 it.getString("id"), it.getString("name"), it.getString("host"),
                 it.getString("account"), it.getString("secret"), it.getBoolean("restartOnOpen"),
-                it.optString("model"),
+                it.optString("model"), it.optString("ssid"),
+                it.optString("bssids").split(",").filter(String::isNotEmpty),
             )
         }
     }
@@ -50,6 +53,20 @@ class ProfileStore(private val context: Context) {
     fun active(): Profile? = get(prefs.getString("active", null)) ?: all().firstOrNull()
 
     fun select(id: String) = prefs.edit().putString("active", id).apply()
+
+    /** Selects the router saved for the connected access point. True if the selection changed. */
+    fun follow(current: Wifi): Boolean {
+        val selected = active()
+        val matches = all().filter {
+            if (current.bssid.isNotEmpty()) current.bssid in it.bssids
+            else current.ssid.isNotEmpty() && it.ssid == current.ssid
+        }
+        // Keep the selection if it fits; don't guess between several.
+        if (selected in matches) return false
+        val match = matches.singleOrNull() ?: return false
+        select(match.id)
+        return true
+    }
 
     /** Adds the profile, or replaces the one with the same id. */
     fun put(profile: Profile) {
@@ -89,7 +106,8 @@ class ProfileStore(private val context: Context) {
             json.put(
                 JSONObject().put("id", it.id).put("name", it.name).put("host", it.host)
                     .put("account", it.account).put("secret", it.secret)
-                    .put("restartOnOpen", it.restartOnOpen).put("model", it.model)
+                    .put("restartOnOpen", it.restartOnOpen).put("model", it.model).put("ssid", it.ssid)
+                    .put("bssids", it.bssids.joinToString(","))
             )
         }
         prefs.edit().putString("profiles", json.toString()).apply()

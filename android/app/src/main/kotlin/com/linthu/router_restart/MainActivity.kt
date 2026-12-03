@@ -1,9 +1,11 @@
-package com.linthujan.router-restart
+package com.linthujan.router_restart
 
+import android.Manifest
 import android.app.StatusBarManager
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
@@ -14,6 +16,7 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var openedFromIcon = false
+    private var permissionResult: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Only a fresh tap on the icon counts, not a screen rebuild or a return from Recents.
@@ -21,7 +24,24 @@ class MainActivity : FlutterActivity() {
             intent?.action == Intent.ACTION_MAIN &&
             intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
             intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
+        if (savedInstanceState == null) ProfileStore(this).follow(RouterClient.currentWifi(this))
         super.onCreate(savedInstanceState)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != LOCATION_REQUEST) return
+        permissionResult?.success(grantResults.any { it == PackageManager.PERMISSION_GRANTED })
+        permissionResult = null
+    }
+
+    /** Android only reveals the Wi-Fi name to apps with the location permission. */
+    private fun askWifiName(result: MethodChannel.Result) {
+        val fine = Manifest.permission.ACCESS_FINE_LOCATION
+        if (checkSelfPermission(fine) == PackageManager.PERMISSION_GRANTED) return result.success(true)
+        if (permissionResult != null) return result.success(false)
+        permissionResult = result
+        requestPermissions(arrayOf(fine, Manifest.permission.ACCESS_COARSE_LOCATION), LOCATION_REQUEST)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -42,20 +62,26 @@ class MainActivity : FlutterActivity() {
                                     "account" to it.account,
                                     "saved" to store.ready(it),
                                     "noLogin" to it.noLogin,
+                                    "model" to it.model,
+                                    "ssid" to it.ssid,
                                     "restartOnOpen" to it.restartOnOpen,
                                 )
                             },
                             "activeId" to active?.id,
                             "countdown" to (openedFromIcon && active != null &&
-                                active.restartOnOpen && store.ready(active)),
+                                active.restartOnOpen && store.ready(active) &&
+                                wifiMismatch(active.ssid, active.bssids, RouterClient.currentWifi(this)) == null),
                         )
                     )
                     openedFromIcon = false
                 }
                 "detect" -> RouterClient.detect(this) { host, model ->
-                    result.success(mapOf("host" to host, "name" to model, "needsSignIn" to needsSignIn(model),
+                    val ssid = RouterClient.currentWifi(this).ssid
+                    result.success(mapOf("host" to host, "model" to model, "ssid" to ssid, "needsSignIn" to needsSignIn(model),
                         "supported" to (model == null || isSupported(model))))
                 }
+                "askWifiName" -> askWifiName(result)
+                "follow" -> result.success(store.follow(RouterClient.currentWifi(this)))
                 "openPage" -> {
                     routerHost(call.arguments as String)?.let {
                         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://$it/")))
@@ -90,6 +116,10 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    private companion object {
+        const val LOCATION_REQUEST = 1
     }
 
     /** Returns false when the phone can't prompt, so the user has to add it by hand. */

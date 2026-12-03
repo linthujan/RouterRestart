@@ -1,4 +1,4 @@
-package com.linthujan.router-restart
+package com.linthujan.router_restart
 
 import android.app.Activity
 import android.content.Intent
@@ -12,6 +12,7 @@ class ConfirmActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val store = ProfileStore(this)
+        store.follow(RouterClient.currentWifi(this))
         val profile = store.active()
         if (profile == null || !store.ready(profile)) {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

@@ -1,4 +1,4 @@
-package com.linthujan.router-restart
+package com.linthujan.router_restart
 
 /** The kinds of web API the app can talk to. */
 enum class ApiType { UFI, HIMI }

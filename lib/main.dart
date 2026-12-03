@@ -5,7 +5,50 @@ import 'package:flutter/services.dart';
 
 const router = MethodChannel('router');
 
+/// The blue of the app icon.
+const brand = Color(0xFF014BC5);
+
 void main() => runApp(const App());
+
+ThemeData appTheme(Brightness brightness) {
+  final colors = ColorScheme.fromSeed(
+    seedColor: brand,
+    brightness: brightness,
+    primary: brightness == Brightness.light ? brand : null,
+  );
+  final rounded = RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(16),
+  );
+  return ThemeData(
+    colorScheme: colors,
+    appBarTheme: const AppBarTheme(centerTitle: true),
+    cardTheme: CardThemeData(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      color: colors.surfaceContainerHigh,
+      shape: rounded,
+      clipBehavior: Clip.antiAlias,
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: colors.surfaceContainerHigh,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide.none,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: colors.primary, width: 2),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(64, 52),
+        shape: rounded,
+      ),
+    ),
+  );
+}
 
 class App extends StatelessWidget {
   const App({super.key});
@@ -13,11 +56,8 @@ class App extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Router Restart',
-    theme: ThemeData(colorSchemeSeed: const Color(0xFF014BC5)),
-    darkTheme: ThemeData(
-      colorSchemeSeed: const Color(0xFF014BC5),
-      brightness: Brightness.dark,
-    ),
+    theme: appTheme(Brightness.light),
+    darkTheme: appTheme(Brightness.dark),
     home: const Home(),
   );
 }
@@ -37,6 +77,8 @@ class Profile {
       account = map['account'] as String,
       saved = map['saved'] as bool,
       noLogin = map['noLogin'] == true,
+      model = map['model'] as String? ?? '',
+      ssid = map['ssid'] as String? ?? '',
       restartOnOpen = map['restartOnOpen'] as bool;
 
   final String id;
@@ -45,7 +87,12 @@ class Profile {
   final String account;
   final bool saved;
   final bool noLogin;
+  final String model;
+  final String ssid;
   bool restartOnOpen;
+
+  /// Where this router is: its Wi-Fi when known, and its address.
+  String get location => ssid.isEmpty ? host : '$ssid  ·  $host';
 }
 
 class _HomeState extends State<Home> with WidgetsBindingObserver {
@@ -55,26 +102,27 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   final password = TextEditingController();
   List<Profile> profiles = [];
   Profile? active;
-  // A connected router the app can't restart yet, and its model.
-  String? unknownHost;
-  String unknownModel = '';
-  bool get unknownRouter =>
-      unknownHost != null &&
-      (host.text.isEmpty || host.text.trim() == unknownHost);
   // The profile open in the form; adding is true for a new one.
   Profile? edited;
   bool adding = false;
   bool loaded = false;
   bool unsupported = false;
   bool testing = false;
+  bool restarting = false;
+  bool showPassword = false;
   // The address whose router model needs no sign-in, if the form knows one.
   String? openHost;
-  bool get noLogin =>
-      openHost != null && (host.text.isEmpty || host.text.trim() == openHost);
-  bool restarting = false;
+  // A connected router the app can't restart yet, and its model.
+  String? unknownHost;
+  String unknownModel = '';
   String status = '';
   int countdown = 0;
   Timer? timer;
+
+  bool get noLogin => _isFormAddress(openHost);
+  bool get unknownRouter => _isFormAddress(unknownHost);
+  bool _isFormAddress(String? address) =>
+      address != null && (host.text.isEmpty || host.text.trim() == address);
 
   @override
   void initState() {
@@ -90,10 +138,25 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     load();
   }
 
-  // Leaving the app during the countdown must not restart the router.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed && countdown > 0) cancelCountdown();
+    if (state == AppLifecycleState.resumed) {
+      followWifi();
+    } else if (countdown > 0) {
+      // Leaving the app during the countdown must not restart the router.
+      cancelCountdown();
+    }
+  }
+
+  /// After coming back, shows the router of the Wi-Fi the phone is on now.
+  Future<void> followWifi() async {
+    if (!loaded || adding || edited != null || restarting || countdown > 0) {
+      return;
+    }
+    if (await router.invokeMethod<bool>('follow') == true) {
+      status = '';
+      await load();
+    }
   }
 
   Future<void> load() async {
@@ -132,8 +195,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     host.text = profile?.host ?? '';
     account.text = profile?.account ?? 'admin';
     openHost = profile?.noLogin == true ? profile!.host : null;
-    password.clear();
     unknownHost = null;
+    showPassword = false;
+    password.clear();
   }
 
   void openForm(Profile? profile) {
@@ -147,15 +211,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   /// Pre-fills a new profile from the connected router, keeping anything already typed.
   Future<void> detect() async {
+    await router.invokeMethod('askWifiName');
     final found = await router.invokeMapMethod<String, dynamic>('detect');
     if (!mounted || !adding || found == null) return;
+    final address = found['host'] as String?;
+    final model = found['model'] as String?;
+    final ssid = found['ssid'] as String? ?? '';
     setState(() {
-      if (host.text.isEmpty) host.text = found['host'] as String? ?? '';
-      if (name.text.isEmpty) name.text = found['name'] as String? ?? '';
-      if (found['needsSignIn'] == false) openHost = found['host'] as String?;
+      if (host.text.isEmpty) host.text = address ?? '';
+      if (name.text.isEmpty) name.text = ssid.isNotEmpty ? ssid : model ?? '';
+      if (found['needsSignIn'] == false) openHost = address;
       if (found['supported'] == false) {
-        unknownHost = found['host'] as String?;
-        unknownModel = found['name'] as String? ?? 'This router';
+        unknownHost = address;
+        unknownModel = model ?? 'This router';
       }
     });
   }
@@ -195,28 +263,34 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     await router.invokeMethod('restart', active!.id);
   }
 
-  Future<void> confirmRestart() async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder:
-          (context) => AlertDialog(
-            title: Text('Restart ${active!.name}?'),
-            content: Text(
-              '${active!.host}\nYour internet will drop for a minute or two.',
+  Future<bool> ask(String title, String message, String action) async =>
+      await showDialog<bool>(
+        context: context,
+        builder:
+            (context) => AlertDialog(
+              title: Text(title),
+              content: Text(message),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: Text(action),
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('Restart'),
-              ),
-            ],
-          ),
+      ) ==
+      true;
+
+  Future<void> confirmRestart() async {
+    final yes = await ask(
+      'Restart ${active!.name}?',
+      '${active!.location}\nYour internet will drop for a minute or two.',
+      'Restart',
     );
-    if (yes == true) await restart();
+    if (yes) await restart();
   }
 
   Future<void> save() async {
@@ -248,27 +322,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   Future<void> delete(Profile profile) async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder:
-          (context) => AlertDialog(
-            title: Text('Delete ${profile.name}?'),
-            content: const Text(
-              'Its address and saved password are removed from this phone.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('Delete'),
-              ),
-            ],
-          ),
+    final yes = await ask(
+      'Delete ${profile.name}?',
+      'Its address and saved password are removed from this phone.',
+      'Delete',
     );
-    if (yes != true) return;
+    if (!yes) return;
     await router.invokeMethod('delete', profile.id);
     status = '';
     await load();
@@ -302,12 +361,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       appBar: AppBar(
         title:
             form || active == null
-                ? Text(adding ? 'Add router' : 'Router Restart')
+                ? Text(
+                  adding
+                      ? 'Add router'
+                      : form
+                      ? 'Edit router'
+                      : 'Router Restart',
+                )
                 : switcher(),
         actions: [
           if (!form && active != null)
             IconButton(
-              icon: const Icon(Icons.edit),
+              icon: const Icon(Icons.edit_outlined),
               tooltip: 'Edit router',
               onPressed: restarting ? null : () => openForm(active),
             ),
@@ -319,19 +384,21 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             ),
         ],
       ),
-      body:
-          unsupported
-              ? const Center(
-                child: Text(
-                  'This app works on Android only. Run it on your phone.',
+      body: SafeArea(
+        child:
+            unsupported
+                ? const Center(
+                  child: Text(
+                    'This app works on Android only. Run it on your phone.',
+                  ),
+                )
+                : !loaded
+                ? const Center(child: CircularProgressIndicator())
+                : ListView(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                  children: form ? setupView() : mainView(),
                 ),
-              )
-              : !loaded
-              ? const Center(child: CircularProgressIndicator())
-              : ListView(
-                padding: const EdgeInsets.all(24),
-                children: form ? setupView() : mainView(),
-              ),
+      ),
     );
   }
 
@@ -339,6 +406,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Widget switcher() => PopupMenuButton<Profile?>(
     tooltip: 'Switch router',
     enabled: !restarting,
+    position: PopupMenuPosition.under,
     onOpened: cancelCountdown,
     itemBuilder:
         (context) => [
@@ -346,7 +414,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             CheckedPopupMenuItem(
               value: profile,
               checked: profile.id == active!.id,
-              child: Text('${profile.name}  ·  ${profile.host}'),
+              child: Text('${profile.name}  ·  ${profile.location}'),
             ),
           const PopupMenuDivider(),
           // A null value would count as dismissing the menu, so this item uses onTap.
@@ -365,145 +433,281 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ),
   );
 
-  List<Widget> setupView() => [
-    Text(
-      unknownRouter
-          ? "$unknownModel isn't supported yet, so the app can't restart it. You can still restart it from its web page."
-          : noLogin
-          ? 'This router model restarts without a sign-in.'
-          : 'Enter the same sign-in you use on the router web page.',
-    ),
-    const SizedBox(height: 16),
-    TextField(
-      controller: name,
-      decoration: const InputDecoration(
-        labelText: 'Name (optional)',
-        hintText: 'Home',
-      ),
-    ),
-    TextField(
-      controller: host,
-      onChanged: (_) => setState(() {}),
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      decoration: const InputDecoration(
-        labelText: 'IP address (optional)',
-        hintText: 'Found from your Wi-Fi',
-      ),
-    ),
-    if (!noLogin && !unknownRouter) ...[
-      TextField(
-        controller: account,
-        decoration: const InputDecoration(labelText: 'Account'),
-      ),
-      TextField(
-        controller: password,
-        obscureText: true,
-        decoration: InputDecoration(
-          labelText: 'Password',
-          helperText:
-              edited?.saved == true && !edited!.noLogin
-                  ? 'Leave blank to keep the saved one'
-                  : null,
+  Widget header(String title, String message) {
+    final theme = Theme.of(context);
+    return Column(
+      children: [
+        Container(
+          width: 88,
+          height: 88,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: brand,
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: Image.asset('assets/logo.png'),
         ),
-        onSubmitted: (_) => save(),
-      ),
-    ],
-    const SizedBox(height: 16),
-    if (status.isNotEmpty)
-      Padding(
-        padding: const EdgeInsets.only(bottom: 16),
-        child: Text(
-          status,
+        const SizedBox(height: 16),
+        Text(
+          title,
           textAlign: TextAlign.center,
-          style: TextStyle(color: Theme.of(context).colorScheme.error),
+          style: theme.textTheme.titleLarge,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          message,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 24),
+      ],
+    );
+  }
+
+  /// A coloured box for results and errors.
+  Widget banner(String text, {bool error = false}) {
+    final colors = Theme.of(context).colorScheme;
+    final foreground =
+        error ? colors.onErrorContainer : colors.onSecondaryContainer;
+    return Card(
+      color: error ? colors.errorContainer : colors.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Icon(
+              error ? Icons.error_outline : Icons.info_outline,
+              color: foreground,
+            ),
+            const SizedBox(width: 12),
+            Expanded(child: Text(text, style: TextStyle(color: foreground))),
+          ],
         ),
       ),
-    if (unknownRouter)
-      FilledButton(
-        onPressed: () => router.invokeMethod('openPage', unknownHost),
-        child: const Text('Open router page'),
-      )
-    else
-      FilledButton(
-        onPressed: testing ? null : save,
-        child: Text(
-          testing
-              ? 'Checking…'
-              : noLogin
-              ? 'Save router'
-              : 'Test login and save',
+    );
+  }
+
+  List<Widget> setupView() {
+    const gap = SizedBox(height: 12);
+    return [
+      header(
+        unknownRouter
+            ? 'Not supported yet'
+            : edited == null
+            ? 'Connect your router'
+            : 'Router settings',
+        unknownRouter
+            ? "$unknownModel isn't supported yet, so the app can't restart it. You can still restart it from its web page."
+            : noLogin
+            ? 'This router model restarts without a sign-in.'
+            : 'Enter the same sign-in you use on the router web page.',
+      ),
+      TextField(
+        controller: name,
+        decoration: const InputDecoration(
+          labelText: 'Name (optional)',
+          hintText: 'Home',
+          prefixIcon: Icon(Icons.label_outline),
         ),
       ),
-    if (edited != null)
-      TextButton(
-        onPressed: testing ? null : () => delete(edited!),
-        child: const Text('Delete router'),
+      gap,
+      TextField(
+        controller: host,
+        onChanged: (_) => setState(() {}),
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        decoration: const InputDecoration(
+          labelText: 'IP address (optional)',
+          hintText: 'Found from your Wi-Fi',
+          prefixIcon: Icon(Icons.lan_outlined),
+        ),
       ),
-  ];
+      if (!noLogin && !unknownRouter) ...[
+        gap,
+        TextField(
+          controller: account,
+          decoration: const InputDecoration(
+            labelText: 'Account',
+            prefixIcon: Icon(Icons.person_outline),
+          ),
+        ),
+        gap,
+        TextField(
+          controller: password,
+          obscureText: !showPassword,
+          decoration: InputDecoration(
+            labelText: 'Password',
+            helperText:
+                edited?.saved == true && !edited!.noLogin
+                    ? 'Leave blank to keep the saved one'
+                    : null,
+            prefixIcon: const Icon(Icons.lock_outline),
+            suffixIcon: IconButton(
+              tooltip: showPassword ? 'Hide password' : 'Show password',
+              icon: Icon(
+                showPassword ? Icons.visibility_off : Icons.visibility,
+              ),
+              onPressed: () => setState(() => showPassword = !showPassword),
+            ),
+          ),
+          onSubmitted: (_) => save(),
+        ),
+      ],
+      const SizedBox(height: 20),
+      if (status.isNotEmpty) ...[banner(status, error: true), gap],
+      if (unknownRouter)
+        FilledButton.icon(
+          onPressed: () => router.invokeMethod('openPage', unknownHost),
+          icon: const Icon(Icons.open_in_browser),
+          label: const Text('Open router page'),
+        )
+      else
+        FilledButton(
+          onPressed: testing ? null : save,
+          child: Text(
+            testing
+                ? 'Checking…'
+                : noLogin
+                ? 'Save router'
+                : 'Test login and save',
+          ),
+        ),
+      if (edited != null) ...[
+        gap,
+        TextButton.icon(
+          style: TextButton.styleFrom(
+            foregroundColor: Theme.of(context).colorScheme.error,
+          ),
+          onPressed: testing ? null : () => delete(edited!),
+          icon: const Icon(Icons.delete_outline),
+          label: const Text('Delete router'),
+        ),
+      ],
+    ];
+  }
+
+  Widget restartButton() {
+    final colors = Theme.of(context).colorScheme;
+    return Center(
+      child: SizedBox.square(
+        dimension: 232,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // The ring empties during the countdown and spins while restarting.
+            CircularProgressIndicator(
+              value:
+                  restarting
+                      ? null
+                      : countdown > 0
+                      ? countdown / 5
+                      : 1,
+              strokeWidth: 8,
+              color: countdown > 0 || restarting ? colors.primary : null,
+              backgroundColor: colors.primaryContainer,
+              valueColor:
+                  countdown > 0 || restarting
+                      ? null
+                      : AlwaysStoppedAnimation(colors.primaryContainer),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  shape: const CircleBorder(),
+                  elevation: 4,
+                ),
+                onPressed:
+                    restarting
+                        ? null
+                        : (countdown > 0 ? restart : confirmRestart),
+                child:
+                    countdown > 0
+                        ? Text(
+                          '$countdown',
+                          style: const TextStyle(fontSize: 72),
+                        )
+                        : const Icon(
+                          Icons.restart_alt,
+                          size: 96,
+                          semanticLabel: 'Restart router',
+                        ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   List<Widget> mainView() => [
-    Text(active!.host, textAlign: TextAlign.center),
-    const SizedBox(height: 24),
-    Center(
-      child: SizedBox.square(
-        dimension: 200,
-        child: FilledButton(
-          style: FilledButton.styleFrom(shape: const CircleBorder()),
-          onPressed:
-              restarting ? null : (countdown > 0 ? restart : confirmRestart),
-          child:
-              restarting
-                  ? const CircularProgressIndicator()
-                  : countdown > 0
-                  ? Text('$countdown', style: const TextStyle(fontSize: 64))
-                  : const Icon(
-                    Icons.restart_alt,
-                    size: 96,
-                    semanticLabel: 'Restart router',
-                  ),
-        ),
+    Card(
+      child: ListTile(
+        leading: const Icon(Icons.router_outlined),
+        title: Text(active!.model.isEmpty ? 'Router' : active!.model),
+        subtitle: Text(active!.location),
       ),
     ),
+    const SizedBox(height: 28),
+    restartButton(),
     const SizedBox(height: 16),
     Text(
-      countdown > 0 ? 'Restarting in $countdown…' : status,
+      countdown > 0
+          ? 'Restarting in $countdown…'
+          : restarting
+          ? 'Restarting'
+          : 'Tap to restart',
       textAlign: TextAlign.center,
+      style: Theme.of(context).textTheme.titleMedium,
     ),
+    const SizedBox(height: 12),
     if (countdown > 0)
       Center(
         child: OutlinedButton(
           onPressed: cancelCountdown,
           child: const Text('Cancel'),
         ),
+      )
+    else if (status.isNotEmpty)
+      banner(status),
+    const SizedBox(height: 24),
+    Card(
+      child: Column(
+        children: [
+          SwitchListTile(
+            secondary: const Icon(Icons.touch_app_outlined),
+            title: const Text('Restart when I tap the app icon'),
+            subtitle: const Text('5-second countdown with Cancel'),
+            value: active!.restartOnOpen,
+            onChanged: (value) {
+              cancelCountdown();
+              setState(() => active!.restartOnOpen = value);
+              router.invokeMethod('setRestartOnOpen', value);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.dashboard_customize_outlined),
+            title: const Text('Add Quick Settings button'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap:
+                () => add(
+                  'addTile',
+                  'Swipe down twice, tap the pencil, then drag in "Restart router".',
+                ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.widgets_outlined),
+            title: const Text('Add home screen button'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap:
+                () => add(
+                  'addWidget',
+                  'Long-press the home screen, open Widgets, pick Router Restart.',
+                ),
+          ),
+        ],
       ),
-    const SizedBox(height: 32),
-    SwitchListTile(
-      title: const Text('Restart when I tap the app icon'),
-      subtitle: const Text('5-second countdown with Cancel'),
-      value: active!.restartOnOpen,
-      onChanged: (value) {
-        cancelCountdown();
-        setState(() => active!.restartOnOpen = value);
-        router.invokeMethod('setRestartOnOpen', value);
-      },
-    ),
-    ListTile(
-      leading: const Icon(Icons.dashboard_customize),
-      title: const Text('Add Quick Settings button'),
-      onTap:
-          () => add(
-            'addTile',
-            'Swipe down twice, tap the pencil, then drag in "Restart router".',
-          ),
-    ),
-    ListTile(
-      leading: const Icon(Icons.widgets),
-      title: const Text('Add home screen button'),
-      onTap:
-          () => add(
-            'addWidget',
-            'Long-press the home screen, open Widgets, pick Router Restart.',
-          ),
     ),
   ];
 }

@@ -1,4 +1,4 @@
-package com.linthujan.router-restart
+package com.linthujan.router_restart
 
 import org.json.JSONObject
 import java.io.IOException

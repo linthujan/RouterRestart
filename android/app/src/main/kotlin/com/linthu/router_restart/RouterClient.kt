@@ -1,9 +1,12 @@
-package com.linthujan.router-restart
+package com.linthujan.router_restart
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
 import java.io.IOException
@@ -26,6 +29,19 @@ object RouterClient {
             caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
                 !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
         }
+    }
+
+    /** The connected network's name and access point; empty without location permission. */
+    @Suppress("DEPRECATION")
+    fun currentWifi(context: Context): Wifi {
+        if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            return Wifi()
+        }
+        val info = context.applicationContext.getSystemService(WifiManager::class.java).connectionInfo
+        return Wifi(
+            info.ssid.orEmpty().removeSurrounding("\"").takeIf { it != "<unknown ssid>" }.orEmpty(),
+            info.bssid.orEmpty().takeIf { it != "02:00:00:00:00:00" }.orEmpty(),
+        )
     }
 
     /** The router of the connected Wi-Fi, or null when there is none. */
@@ -82,7 +98,10 @@ object RouterClient {
                 // Never send a password to a router the app doesn't know.
                 if (model == null) throw RouterException("Can't read the router at $host. Are you on its Wi-Fi?")
                 if (!isSupported(model)) throw RouterException("$model isn't supported yet")
-                val unchanged = old != null && !old.noLogin && old.host == host && old.account == account &&
+                // Remember the Wi-Fi only when saving the router the phone is connected through.
+                val wifi = if (host == gateway(app)) currentWifi(app) else Wifi()
+                val sameWifi = old != null && (old.ssid.isEmpty() || wifi.ssid.isEmpty() || old.ssid == wifi.ssid)
+                val unchanged = old != null && sameWifi && !old.noLogin && old.host == host && old.account == account &&
                     (old.model.isEmpty() || old.model == model)
                 val secret = if (!needsSignIn(model)) {
                     // Nothing to test without restarting; reading the model showed the router answers.
@@ -98,6 +117,14 @@ object RouterClient {
                 val profile = Profile(
                     old?.id ?: store.newId(), name.ifBlank { host }, host, account, secret,
                     old?.restartOnOpen ?: true, model,
+                    wifi.ssid.ifEmpty { old?.ssid.orEmpty() },
+                    // One router can have several access points (2.4 and 5 GHz).
+                    when {
+                        wifi.bssid.isEmpty() -> old?.bssids.orEmpty()
+                        old != null && old.ssid == wifi.ssid && old.model == model ->
+                            (old.bssids + wifi.bssid).distinct()
+                        else -> listOf(wifi.bssid)
+                    },
                 )
                 store.put(profile)
                 store.select(profile.id)
@@ -127,6 +154,7 @@ object RouterClient {
                 if (profile == null || !store.ready(profile)) {
                     throw RouterException("Open the app and save the router first")
                 }
+                wifiMismatch(profile.ssid, profile.bssids, currentWifi(app))?.let { throw RouterException(it) }
                 val api = api(app, profile.host, profile.model)
                 // Two routers can share an address: never send a password or restart to the wrong one.
                 if (profile.model.isNotEmpty() && api.model() != profile.model) {

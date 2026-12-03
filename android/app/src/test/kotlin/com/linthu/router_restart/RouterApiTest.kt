@@ -1,8 +1,9 @@
-package com.linthujan.router-restart
+package com.linthujan.router_restart
 
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.net.ServerSocket
@@ -115,6 +116,16 @@ class RouterApiTest {
         assertEquals(null, modelFrom("<html></html>"))
         assertEquals(false, isSupported("HG8245H5"))
         assertEquals(true, isSupported("4G MIFI"))
+    }
+
+    @Test
+    fun aRouterIsOnlyUsedOnItsOwnWifiAndAccessPoint() {
+        val ap = listOf("aa:aa")
+        assertEquals(null, wifiMismatch("Home", ap, Wifi("Home", "aa:aa")))
+        assertEquals(null, wifiMismatch("Home", ap, Wifi()))
+        assertEquals(null, wifiMismatch("", emptyList(), Wifi("Cafe", "bb:bb")))
+        assertNotNull(wifiMismatch("Home", ap, Wifi("Cafe", "aa:aa")))
+        assertNotNull(wifiMismatch("Home", ap, Wifi("Home", "bb:bb")))
     }
 
     @Test

@@ -18,13 +18,17 @@ void main() {
 
   void mock(WidgetTester tester, {bool saved = true, bool countdown = false, bool needsSignIn = true, bool supported = true}) {
     calls.clear();
+    // A phone-sized screen, tall enough to show the whole page.
+    tester.view.physicalSize = const Size(1080, 3000);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
     var activeId = 'a';
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(router, (
       MethodCall call,
     ) async {
       calls.add(call);
       if (call.method == 'select') activeId = call.arguments as String;
-      if (call.method == 'detect') return {'host': '10.0.0.1', 'name': 'Found router', 'needsSignIn': needsSignIn, 'supported': supported};
+      if (call.method == 'detect') return {'host': '10.0.0.1', 'model': 'Found router', 'ssid': '', 'needsSignIn': needsSignIn, 'supported': supported};
       if (call.method != 'load') return null;
       return {
         'profiles':
@@ -56,7 +60,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Test login and save'), findsOneWidget);
     expect(find.text('IP address (optional)'), findsOneWidget);
-    expect(methods(), ['load', 'detect']);
+    expect(methods(), ['load', 'askWifiName', 'detect']);
     expect(find.text('10.0.0.1'), findsOneWidget);
     expect(find.text('Found router'), findsOneWidget);
   });
