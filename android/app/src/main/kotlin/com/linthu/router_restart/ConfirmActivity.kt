@@ -11,7 +11,9 @@ import android.widget.TextView
 class ConfirmActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (CredentialStore(this).password() == null) {
+        val store = ProfileStore(this)
+        val profile = store.active()
+        if (profile == null || store.password(profile) == null) {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             finish()
             return
@@ -19,13 +21,14 @@ class ConfirmActivity : Activity() {
         setContentView(R.layout.confirm)
         setFinishOnTouchOutside(false)
         val status = findViewById<TextView>(R.id.status)
+        status.text = "Restart ${profile.name} (${profile.host})? Your internet will drop for a minute or two."
         val ok = findViewById<Button>(R.id.ok)
         val cancel = findViewById<Button>(R.id.cancel)
         cancel.setOnClickListener { finish() }
         ok.setOnClickListener {
             ok.visibility = View.GONE
             cancel.text = "Close"
-            RouterClient.restart(this) { text, _ -> status.text = text }
+            RouterClient.restart(this, profile.id) { text, _ -> status.text = text }
         }
     }
 }

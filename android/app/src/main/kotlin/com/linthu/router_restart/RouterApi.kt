@@ -10,9 +10,28 @@ class RouterException(message: String) : IOException(message)
 
 data class Session(val token: String, val userId: String, val name: String)
 
+const val DEFAULT_HOST = "192.168.100.1"
+
+/**
+ * Blank means the default address. Returns null for anything that is not a private network
+ * address, so a password can never be sent in plain text across the internet.
+ */
+fun routerHost(input: String): String? {
+    val text = input.trim().removePrefix("http://").trimEnd('/')
+    if (text.isEmpty()) return DEFAULT_HOST
+    val parts = text.split(".").map { part ->
+        part.takeIf { it.length in 1..3 && it.all { c -> c in '0'..'9' } }?.toInt()?.takeIf { it <= 255 }
+            ?: return null
+    }
+    if (parts.size != 4) return null
+    val (a, b) = parts
+    val private = a == 10 || (a == 192 && b == 168) || (a == 172 && b in 16..31)
+    return if (private) parts.joinToString(".") else null
+}
+
 /** The router's web API. Plain Java networking so it can be unit tested off-device. */
 class RouterApi(
-    private val baseUrl: String = "http://192.168.100.1",
+    private val baseUrl: String = "http://$DEFAULT_HOST",
     private val open: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
 ) {
     fun login(account: String, password: String): Session {
@@ -65,6 +84,9 @@ class RouterApi(
                 "${URLEncoder.encode(it.key, "UTF-8")}=${URLEncoder.encode(it.value, "UTF-8")}"
             }
             c.outputStream.use { it.write(data.toByteArray()) }
+            if (c.responseCode == 404) {
+                throw RouterException("This router isn't supported: it has no sign-in page the app knows (HTTP 404)")
+            }
             if (c.responseCode != 200) throw RouterException("Router answered HTTP ${c.responseCode}")
             val text = c.inputStream.bufferedReader().use { it.readText() }
             return try {

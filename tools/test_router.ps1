@@ -1,10 +1,10 @@
 # Checks sign-in against your router, then restarts it only if you type y.
 $base = 'http://192.168.100.1/api'
-$secure = Read-Host 'Router password (account: useradmin)' -AsSecureString
+$secure = Read-Host 'Router password (account: admin)' -AsSecureString
 $password = [System.Net.NetworkCredential]::new('', $secure).Password
 
 $login = Invoke-RestMethod -Method Post -Uri "$base/loginInfo/loginWithPwd2PC?locale=en" -TimeoutSec 10 `
-    -Body @{ account = 'useradmin'; pwd = $password }
+    -Body @{ account = 'admin'; pwd = $password }
 if (-not $login.token) { Write-Host "Sign-in failed: $($login.msg)"; exit 1 }
 Write-Host 'Sign-in works.'
 

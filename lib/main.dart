@@ -12,11 +12,14 @@ class App extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'Router Restart',
-        theme: ThemeData(colorSchemeSeed: const Color(0xFF1565C0)),
-        darkTheme: ThemeData(colorSchemeSeed: const Color(0xFF1565C0), brightness: Brightness.dark),
-        home: const Home(),
-      );
+    title: 'Router Restart',
+    theme: ThemeData(colorSchemeSeed: const Color(0xFF1565C0)),
+    darkTheme: ThemeData(
+      colorSchemeSeed: const Color(0xFF1565C0),
+      brightness: Brightness.dark,
+    ),
+    home: const Home(),
+  );
 }
 
 class Home extends StatefulWidget {
@@ -26,14 +29,35 @@ class Home extends StatefulWidget {
   State<Home> createState() => _HomeState();
 }
 
+class Profile {
+  Profile(Map<Object?, Object?> map)
+    : id = map['id'] as String,
+      name = map['name'] as String,
+      host = map['host'] as String,
+      account = map['account'] as String,
+      saved = map['saved'] as bool,
+      restartOnOpen = map['restartOnOpen'] as bool;
+
+  final String id;
+  final String name;
+  final String host;
+  final String account;
+  final bool saved;
+  bool restartOnOpen;
+}
+
 class _HomeState extends State<Home> with WidgetsBindingObserver {
+  final name = TextEditingController();
+  final host = TextEditingController();
   final account = TextEditingController();
   final password = TextEditingController();
+  List<Profile> profiles = [];
+  Profile? active;
+  // The profile open in the form; adding is true for a new one.
+  Profile? edited;
+  bool adding = false;
   bool loaded = false;
   bool unsupported = false;
-  bool saved = false;
-  bool editing = false;
-  bool restartOnOpen = true;
   bool testing = false;
   bool restarting = false;
   String status = '';
@@ -72,11 +96,50 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() {
       loaded = true;
-      account.text = data['account'] as String;
-      saved = data['saved'] as bool;
-      restartOnOpen = data['restartOnOpen'] as bool;
+      profiles = [
+        for (final map in data['profiles'] as List) Profile(map as Map),
+      ];
+      active = profiles.where((p) => p.id == data['activeId']).firstOrNull;
+      // A profile whose password was lost goes straight to its form.
+      if (active != null && !active!.saved) {
+        fillForm(active);
+      } else {
+        edited = null;
+        adding = profiles.isEmpty;
+        if (adding) fillForm(null);
+      }
     });
     if (data['countdown'] as bool) startCountdown();
+  }
+
+  void fillForm(Profile? profile) {
+    edited = profile;
+    adding = profile == null;
+    name.text = profile?.name ?? '';
+    host.text = profile?.host ?? '';
+    account.text = profile?.account ?? 'admin';
+    password.clear();
+  }
+
+  void openForm(Profile? profile) {
+    cancelCountdown();
+    setState(() {
+      status = '';
+      fillForm(profile);
+    });
+  }
+
+  void closeForm() => setState(() {
+    status = '';
+    edited = null;
+    adding = false;
+  });
+
+  Future<void> select(Profile profile) async {
+    cancelCountdown();
+    await router.invokeMethod('select', profile.id);
+    status = '';
+    await load();
   }
 
   void startCountdown() {
@@ -98,51 +161,93 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       restarting = true;
       status = 'Starting…';
     });
-    await router.invokeMethod('restart');
+    await router.invokeMethod('restart', active!.id);
   }
 
   Future<void> confirmRestart() async {
     final yes = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Restart the router?'),
-        content: const Text('Your internet will drop for a minute or two.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Restart')),
-        ],
-      ),
+      builder:
+          (context) => AlertDialog(
+            title: Text('Restart ${active!.name}?'),
+            content: Text(
+              '${active!.host}\nYour internet will drop for a minute or two.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Restart'),
+              ),
+            ],
+          ),
     );
     if (yes == true) await restart();
   }
 
-  Future<void> testLogin() async {
-    if (password.text.isEmpty) return;
+  Future<void> save() async {
     setState(() {
       testing = true;
       status = '';
     });
-    final error = await router.invokeMethod<String>(
-        'login', {'account': account.text.trim(), 'password': password.text});
-    if (!mounted) return;
-    setState(() {
-      testing = false;
-      if (error == null) {
-        saved = true;
-        editing = false;
-        password.clear();
-        status = 'Signed in. Password saved.';
-      } else {
-        status = error;
-      }
+    final error = await router.invokeMethod<String>('save', {
+      'id': edited?.id,
+      'name': name.text.trim(),
+      'host': host.text.trim(),
+      'account': account.text.trim(),
+      'password': password.text,
     });
+    if (!mounted) return;
+    if (error != null) {
+      setState(() {
+        testing = false;
+        status = error;
+      });
+      return;
+    }
+    testing = false;
+    status = 'Saved.';
+    password.clear();
+    await load();
+  }
+
+  Future<void> delete(Profile profile) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder:
+          (context) => AlertDialog(
+            title: Text('Delete ${profile.name}?'),
+            content: const Text(
+              'Its address and saved password are removed from this phone.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Delete'),
+              ),
+            ],
+          ),
+    );
+    if (yes != true) return;
+    await router.invokeMethod('delete', profile.id);
+    status = '';
+    await load();
   }
 
   Future<void> add(String method, String manual) async {
     cancelCountdown();
     final prompted = await router.invokeMethod<bool>(method);
     if (prompted != true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(manual)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(manual)));
     }
   }
 
@@ -150,6 +255,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     timer?.cancel();
+    name.dispose();
+    host.dispose();
     account.dispose();
     password.dispose();
     super.dispose();
@@ -157,91 +264,183 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final form = adding || edited != null;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Router Restart'),
+        title:
+            form || active == null
+                ? Text(adding ? 'Add router' : 'Router Restart')
+                : switcher(),
         actions: [
-          if (saved)
+          if (!form && active != null)
             IconButton(
-              icon: Icon(editing ? Icons.close : Icons.key),
-              tooltip: 'Change password',
-              onPressed: () {
-                cancelCountdown();
-                setState(() => editing = !editing);
-              },
+              icon: const Icon(Icons.edit),
+              tooltip: 'Edit router',
+              onPressed: restarting ? null : () => openForm(active),
+            ),
+          if (form && profiles.isNotEmpty)
+            IconButton(
+              icon: const Icon(Icons.close),
+              tooltip: 'Close',
+              onPressed: closeForm,
             ),
         ],
       ),
-      body: unsupported
-          ? const Center(child: Text('This app works on Android only. Run it on your phone.'))
-          : !loaded
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.all(24),
-              children: saved && !editing ? mainView() : setupView(),
-            ),
+      body:
+          unsupported
+              ? const Center(
+                child: Text(
+                  'This app works on Android only. Run it on your phone.',
+                ),
+              )
+              : !loaded
+              ? const Center(child: CircularProgressIndicator())
+              : ListView(
+                padding: const EdgeInsets.all(24),
+                children: form ? setupView() : mainView(),
+              ),
     );
   }
 
+  /// The router name in the app bar; tap it to switch or add one.
+  Widget switcher() => PopupMenuButton<Profile?>(
+    tooltip: 'Switch router',
+    enabled: !restarting,
+    onOpened: cancelCountdown,
+    itemBuilder:
+        (context) => [
+          for (final profile in profiles)
+            CheckedPopupMenuItem(
+              value: profile,
+              checked: profile.id == active!.id,
+              child: Text('${profile.name}  ·  ${profile.host}'),
+            ),
+          const PopupMenuDivider(),
+          // A null value would count as dismissing the menu, so this item uses onTap.
+          PopupMenuItem(
+            onTap: () => openForm(null),
+            child: const Text('Add router'),
+          ),
+        ],
+    onSelected: (profile) => select(profile!),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(child: Text(active!.name, overflow: TextOverflow.ellipsis)),
+        const Icon(Icons.arrow_drop_down),
+      ],
+    ),
+  );
+
   List<Widget> setupView() => [
-        const Text('Enter the same sign-in you use on the router web page.'),
-        const SizedBox(height: 16),
-        TextField(controller: account, decoration: const InputDecoration(labelText: 'Account')),
-        TextField(
-          controller: password,
-          obscureText: true,
-          decoration: const InputDecoration(labelText: 'Password'),
-          onSubmitted: (_) => testLogin(),
-        ),
-        const SizedBox(height: 24),
-        FilledButton(
-          onPressed: testing ? null : testLogin,
-          child: Text(testing ? 'Signing in…' : 'Test login and save'),
-        ),
-        const SizedBox(height: 16),
-        Text(status, textAlign: TextAlign.center),
-      ];
+    const Text('Enter the same sign-in you use on the router web page.'),
+    const SizedBox(height: 16),
+    TextField(
+      controller: name,
+      decoration: const InputDecoration(
+        labelText: 'Name (optional)',
+        hintText: 'Home',
+      ),
+    ),
+    TextField(
+      controller: host,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      decoration: const InputDecoration(
+        labelText: 'IP address (optional)',
+        hintText: '192.168.100.1',
+      ),
+    ),
+    TextField(
+      controller: account,
+      decoration: const InputDecoration(labelText: 'Account'),
+    ),
+    TextField(
+      controller: password,
+      obscureText: true,
+      decoration: InputDecoration(
+        labelText: 'Password',
+        helperText:
+            edited?.saved == true ? 'Leave blank to keep the saved one' : null,
+      ),
+      onSubmitted: (_) => save(),
+    ),
+    const SizedBox(height: 24),
+    FilledButton(
+      onPressed: testing ? null : save,
+      child: Text(testing ? 'Signing in…' : 'Test login and save'),
+    ),
+    if (edited != null)
+      TextButton(
+        onPressed: testing ? null : () => delete(edited!),
+        child: const Text('Delete router'),
+      ),
+    const SizedBox(height: 16),
+    Text(status, textAlign: TextAlign.center),
+  ];
 
   List<Widget> mainView() => [
-        const SizedBox(height: 24),
-        Center(
-          child: SizedBox.square(
-            dimension: 200,
-            child: FilledButton(
-              style: FilledButton.styleFrom(shape: const CircleBorder()),
-              onPressed: restarting ? null : (countdown > 0 ? restart : confirmRestart),
-              child: restarting
+    Text(active!.host, textAlign: TextAlign.center),
+    const SizedBox(height: 24),
+    Center(
+      child: SizedBox.square(
+        dimension: 200,
+        child: FilledButton(
+          style: FilledButton.styleFrom(shape: const CircleBorder()),
+          onPressed:
+              restarting ? null : (countdown > 0 ? restart : confirmRestart),
+          child:
+              restarting
                   ? const CircularProgressIndicator()
                   : countdown > 0
-                      ? Text('$countdown', style: const TextStyle(fontSize: 64))
-                      : const Icon(Icons.restart_alt, size: 96, semanticLabel: 'Restart router'),
-            ),
+                  ? Text('$countdown', style: const TextStyle(fontSize: 64))
+                  : const Icon(
+                    Icons.restart_alt,
+                    size: 96,
+                    semanticLabel: 'Restart router',
+                  ),
+        ),
+      ),
+    ),
+    const SizedBox(height: 16),
+    Text(
+      countdown > 0 ? 'Restarting in $countdown…' : status,
+      textAlign: TextAlign.center,
+    ),
+    if (countdown > 0)
+      Center(
+        child: OutlinedButton(
+          onPressed: cancelCountdown,
+          child: const Text('Cancel'),
+        ),
+      ),
+    const SizedBox(height: 32),
+    SwitchListTile(
+      title: const Text('Restart when I tap the app icon'),
+      subtitle: const Text('3-second countdown with Cancel'),
+      value: active!.restartOnOpen,
+      onChanged: (value) {
+        cancelCountdown();
+        setState(() => active!.restartOnOpen = value);
+        router.invokeMethod('setRestartOnOpen', value);
+      },
+    ),
+    ListTile(
+      leading: const Icon(Icons.dashboard_customize),
+      title: const Text('Add Quick Settings button'),
+      onTap:
+          () => add(
+            'addTile',
+            'Swipe down twice, tap the pencil, then drag in "Restart router".',
           ),
-        ),
-        const SizedBox(height: 16),
-        Text(countdown > 0 ? 'Restarting in $countdown…' : status, textAlign: TextAlign.center),
-        if (countdown > 0)
-          Center(child: OutlinedButton(onPressed: cancelCountdown, child: const Text('Cancel'))),
-        const SizedBox(height: 32),
-        SwitchListTile(
-          title: const Text('Restart when I tap the app icon'),
-          subtitle: const Text('3-second countdown with Cancel'),
-          value: restartOnOpen,
-          onChanged: (value) {
-            cancelCountdown();
-            setState(() => restartOnOpen = value);
-            router.invokeMethod('setRestartOnOpen', value);
-          },
-        ),
-        ListTile(
-          leading: const Icon(Icons.dashboard_customize),
-          title: const Text('Add Quick Settings button'),
-          onTap: () => add('addTile', 'Swipe down twice, tap the pencil, then drag in "Restart router".'),
-        ),
-        ListTile(
-          leading: const Icon(Icons.widgets),
-          title: const Text('Add home screen button'),
-          onTap: () => add('addWidget', 'Long-press the home screen, open Widgets, pick Router Restart.'),
-        ),
-      ];
+    ),
+    ListTile(
+      leading: const Icon(Icons.widgets),
+      title: const Text('Add home screen button'),
+      onTap:
+          () => add(
+            'addWidget',
+            'Long-press the home screen, open Widgets, pick Router Restart.',
+          ),
+    ),
+  ];
 }

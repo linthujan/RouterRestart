@@ -27,31 +27,50 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "router")
         channel.setMethodCallHandler { call, result ->
-            val store = CredentialStore(this)
+            val store = ProfileStore(this)
             when (call.method) {
                 "load" -> {
-                    val saved = store.password() != null
+                    val active = store.active()
                     result.success(
                         mapOf(
-                            "account" to store.account,
-                            "saved" to saved,
-                            "restartOnOpen" to store.restartOnOpen,
-                            "countdown" to (openedFromIcon && saved && store.restartOnOpen),
+                            "profiles" to store.all().map {
+                                mapOf(
+                                    "id" to it.id,
+                                    "name" to it.name,
+                                    "host" to it.host,
+                                    "account" to it.account,
+                                    "saved" to (store.password(it) != null),
+                                    "restartOnOpen" to it.restartOnOpen,
+                                )
+                            },
+                            "activeId" to active?.id,
+                            "countdown" to (openedFromIcon && active != null &&
+                                active.restartOnOpen && store.password(active) != null),
                         )
                     )
                     openedFromIcon = false
                 }
-                "login" -> RouterClient.testLogin(
-                    this, call.argument<String>("account")!!, call.argument<String>("password")!!,
+                "save" -> RouterClient.save(
+                    this, call.argument<String>("id"), call.argument<String>("name")!!,
+                    call.argument<String>("host")!!, call.argument<String>("account")!!,
+                    call.argument<String>("password")!!,
                 ) { result.success(it) }
+                "select" -> {
+                    store.select(call.arguments as String)
+                    result.success(null)
+                }
+                "delete" -> {
+                    store.delete(call.arguments as String)
+                    result.success(null)
+                }
                 "restart" -> {
-                    RouterClient.restart(this) { text, finished ->
+                    RouterClient.restart(this, call.arguments as String) { text, finished ->
                         channel.invokeMethod("progress", mapOf("text" to text, "finished" to finished))
                     }
                     result.success(null)
                 }
                 "setRestartOnOpen" -> {
-                    store.restartOnOpen = call.arguments as Boolean
+                    store.active()?.let { store.put(it.copy(restartOnOpen = call.arguments as Boolean)) }
                     result.success(null)
                 }
                 "addTile" -> result.success(addTile())

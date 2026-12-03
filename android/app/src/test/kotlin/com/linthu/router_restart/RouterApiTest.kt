@@ -48,11 +48,21 @@ class RouterApiTest {
     fun stop() = server.close()
 
     @Test
+    fun onlyLocalAddressesAreAccepted() {
+        assertEquals("192.168.100.1", routerHost("  "))
+        assertEquals("192.168.1.1", routerHost("http://192.168.1.1/"))
+        assertEquals("10.0.0.1", routerHost("10.0.0.1"))
+        assertEquals("172.16.0.1", routerHost("172.16.0.1"))
+        listOf("8.8.8.8", "172.32.0.1", "192.168.1", "192.168.1.256", "router.example.com", "192.168.1.1:80@evil.com")
+            .forEach { assertEquals(it, null, routerHost(it)) }
+    }
+
+    @Test
     fun signsInThenSendsRestartOnly() {
-        api.restart(api.login("useradmin", "a&b c"))
+        api.restart(api.login("admin", "a&b c"))
         assertEquals(
             listOf(
-                "/api/loginInfo/loginWithPwd2PC?locale=en account=useradmin&pwd=a%26b+c auth=null",
+                "/api/loginInfo/loginWithPwd2PC?locale=en account=admin&pwd=a%26b+c auth=null",
                 "/api/system/fun?locale=en type=0 auth=T",
             ),
             requests,
@@ -62,7 +72,7 @@ class RouterApiTest {
     @Test
     fun wrongPasswordShowsTheRoutersMessage() {
         loginReply = """{"code":0,"msg":"Wrong password"}"""
-        val error = assertThrows(RouterException::class.java) { api.login("useradmin", "x") }
+        val error = assertThrows(RouterException::class.java) { api.login("admin", "x") }
         assertEquals("Wrong password", error.message)
         assertEquals(1, requests.size)
     }

@@ -1,6 +1,5 @@
 <network-security-config>
-    <!-- Plain HTTP is allowed to the router only. -->
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">192.168.100.1</domain>
-    </domain-config>
+    <!-- Routers only speak plain HTTP, and their addresses are chosen by the user.
+         routerHost() limits requests to private network addresses. -->
+    <base-config cleartextTrafficPermitted="true"/>
 </network-security-config>

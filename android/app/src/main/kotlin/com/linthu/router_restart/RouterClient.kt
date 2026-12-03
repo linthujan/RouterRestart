@@ -16,7 +16,7 @@ object RouterClient {
     @Volatile
     private var restarting = false
 
-    private fun api(context: Context) = RouterApi(open = { url ->
+    private fun api(context: Context, host: String) = RouterApi("http://$host", open = { url ->
         // Without internet on the router, Android would otherwise send this over mobile data.
         val manager = context.getSystemService(ConnectivityManager::class.java)
         @Suppress("DEPRECATION")
@@ -31,13 +31,33 @@ object RouterClient {
     private fun message(e: Exception) =
         if (e is RouterException) e.message!! else "Can't reach the router. Are you on its Wi-Fi?"
 
-    /** [done] gets null on success, otherwise the error text. */
-    fun testLogin(context: Context, account: String, password: String, done: (String?) -> Unit) {
+    /** Signs in, then saves the profile. [done] gets null on success, otherwise the error text. */
+    fun save(
+        context: Context, id: String?, name: String, address: String, account: String,
+        password: String, done: (String?) -> Unit,
+    ) {
         val app = context.applicationContext
         thread {
             val error = try {
-                api(app).login(account, password)
-                CredentialStore(app).save(account, password)
+                val store = ProfileStore(app)
+                val old = store.get(id)
+                val host = routerHost(address)
+                    ?: throw RouterException("Enter a local address such as $DEFAULT_HOST")
+                val unchanged = old != null && old.host == host && old.account == account
+                val secret = if (password.isEmpty()) {
+                    // A saved password is never sent to a different address or account.
+                    if (!unchanged) throw RouterException("Enter the password")
+                    old!!.secret
+                } else {
+                    api(app, host).login(account, password)
+                    store.encrypt(password)
+                }
+                val profile = Profile(
+                    old?.id ?: store.newId(), name.ifBlank { host }, host, account, secret,
+                    old?.restartOnOpen ?: true,
+                )
+                store.put(profile)
+                store.select(profile.id)
                 null
             } catch (e: Exception) {
                 message(e)
@@ -47,7 +67,7 @@ object RouterClient {
     }
 
     /** [update] receives progress text; finished = true on the last call. */
-    fun restart(context: Context, update: (text: String, finished: Boolean) -> Unit) {
+    fun restart(context: Context, profileId: String?, update: (text: String, finished: Boolean) -> Unit) {
         val app = context.applicationContext
         fun report(text: String, finished: Boolean = false) {
             main.post { update(text, finished) }
@@ -59,11 +79,13 @@ object RouterClient {
         thread {
             var result = "Restart failed"
             try {
-                val store = CredentialStore(app)
-                val password = store.password() ?: throw RouterException("Open the app and save the password first")
-                val api = api(app)
+                val store = ProfileStore(app)
+                val profile = store.get(profileId)
+                val password = profile?.let(store::password)
+                    ?: throw RouterException("Open the app and save the password first")
+                val api = api(app, profile.host)
                 report("Signing in…")
-                val session = api.login(store.account, password)
+                val session = api.login(profile.account, password)
                 report("Restarting…")
                 api.restart(session)
                 report("Restart sent. Waiting for the router…")
