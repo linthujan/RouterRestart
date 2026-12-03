@@ -14,6 +14,13 @@ void main() {
     });
   }
 
+  testWidgets('explains itself where there is no Android side', (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(router, (call) async => throw MissingPluginException());
+    await tester.pumpWidget(const App());
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Android only'), findsOneWidget);
+  });
+
   testWidgets('first run shows setup and never restarts', (tester) async {
     mock(tester, saved: false, countdown: false);
     await tester.pumpWidget(const App());

@@ -30,6 +30,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   final account = TextEditingController();
   final password = TextEditingController();
   bool loaded = false;
+  bool unsupported = false;
   bool saved = false;
   bool editing = false;
   bool restartOnOpen = true;
@@ -60,7 +61,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   Future<void> load() async {
-    final data = (await router.invokeMapMethod<String, dynamic>('load'))!;
+    final Map<String, dynamic> data;
+    try {
+      data = (await router.invokeMapMethod<String, dynamic>('load'))!;
+    } on MissingPluginException {
+      // Web and desktop have no native side.
+      if (mounted) setState(() => unsupported = true);
+      return;
+    }
     if (!mounted) return;
     setState(() {
       loaded = true;
@@ -164,7 +172,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             ),
         ],
       ),
-      body: !loaded
+      body: unsupported
+          ? const Center(child: Text('This app works on Android only. Run it on your phone.'))
+          : !loaded
           ? const Center(child: CircularProgressIndicator())
           : ListView(
               padding: const EdgeInsets.all(24),
