@@ -1,5 +1,6 @@
 package com.linthu.router_restart
 
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -36,7 +37,11 @@ class RouterApiTest {
         var read = 0
         while (read < body.size) read += input.read(body, read, body.size - read)
         requests += "$path ${String(body)} auth=${headers["authorization"]}"
-        val reply = if (path.contains("system/fun")) """{"code":1}""" else loginReply
+        val reply = when {
+            path.contains("system/fun") -> """{"code":1}"""
+            path.contains("himiapi") && String(body).contains("rebootcmd") -> """{"reply":"ok"}"""
+            else -> loginReply
+        }
         socket.getOutputStream().write(
             "HTTP/1.1 200 OK\r\nContent-Length: ${reply.length}\r\nConnection: close\r\n\r\n$reply".toByteArray()
         )
@@ -74,6 +79,30 @@ class RouterApiTest {
         loginReply = """{"code":1,"data":"","msg":"ok"}"""
         api.restart(api.login("admin", "x"))
         assertEquals("/api/system/fun?locale=en type=0 auth=undefined", requests.last())
+    }
+
+    @Test
+    fun mifiSignsInThenSendsRebootOnly() {
+        loginReply = """{"reply":"ok","session":"S1"}"""
+        val mifi = RouterApi("http://127.0.0.1:${server.localPort}", ApiType.HIMI)
+        mifi.restart(mifi.login("admin", "pw"))
+        assertEquals(2, requests.size)
+        assertEquals(listOf("/himiapi/json", "/himiapi/json"), requests.map { it.substringBefore(' ') })
+        val sent = requests.map { JSONObject(it.substringAfter(' ').substringBeforeLast(" auth=")) }
+        assertEquals("login", sent[0].getString("cmdid"))
+        assertEquals("pw", sent[0].getString("password"))
+        assertEquals("rebootcmd", sent[1].getString("cmdid"))
+        assertEquals("reboot", sent[1].getString("params"))
+        assertEquals("S1", sent[1].getString("sessionId"))
+        assertEquals("S1", requests[1].substringAfterLast("auth="))
+    }
+
+    @Test
+    fun mifiWrongPasswordNeverRestarts() {
+        loginReply = """{"reply":"error"}"""
+        val mifi = RouterApi("http://127.0.0.1:${server.localPort}", ApiType.HIMI)
+        assertThrows(RouterException::class.java) { mifi.login("admin", "x") }
+        assertEquals(1, requests.size)
     }
 
     @Test

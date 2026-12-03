@@ -38,7 +38,7 @@ object RouterClient {
         return address?.let(::routerHost)
     }
 
-    private fun api(context: Context, host: String) = RouterApi("http://$host", open = { url ->
+    private fun api(context: Context, host: String, model: String? = null) = RouterApi("http://$host", apiType(model), open = { url ->
         // Without internet on the router, Android would otherwise send this over mobile data.
         val network = wifi(context) ?: throw RouterException("Connect to the router's Wi-Fi first")
         network.openConnection(url) as HttpURLConnection
@@ -79,7 +79,8 @@ object RouterClient {
                     routerHost(address) ?: throw RouterException("Enter the router's local IP address")
                 }
                 val model = api(app, host).pageTitle()
-                val unchanged = old != null && !old.noLogin && old.host == host && old.account == account
+                val unchanged = old != null && !old.noLogin && old.host == host && old.account == account &&
+                    (old.model.isEmpty() || old.model == model)
                 val secret = if (!needsSignIn(model)) {
                     // Nothing to test without restarting; reading the model showed the router answers.
                     ""
@@ -88,7 +89,7 @@ object RouterClient {
                     if (!unchanged) throw RouterException("Enter the password")
                     old!!.secret
                 } else {
-                    api(app, host).login(account, password)
+                    api(app, host, model).login(account, password)
                     store.encrypt(password)
                 }
                 val profile = Profile(
@@ -123,12 +124,12 @@ object RouterClient {
                 if (profile == null || !store.ready(profile)) {
                     throw RouterException("Open the app and save the router first")
                 }
-                val api = api(app, profile.host)
+                val api = api(app, profile.host, profile.model)
+                // Two routers can share an address: never send a password or restart to the wrong one.
+                if (profile.model.isNotEmpty() && api.pageTitle() != profile.model) {
+                    throw RouterException("Can't find ${profile.model} at ${profile.host}. Are you on its Wi-Fi?")
+                }
                 val session = if (profile.noLogin) {
-                    // No password guards this request, so make sure it is still the same router.
-                    if (api.pageTitle() != profile.model) {
-                        throw RouterException("Can't find ${profile.model} at ${profile.host}. Are you on its Wi-Fi?")
-                    }
                     NO_SIGN_IN
                 } else {
                     report("Signing in…")

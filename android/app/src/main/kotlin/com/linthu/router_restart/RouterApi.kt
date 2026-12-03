@@ -32,9 +32,18 @@ fun routerHost(input: String): String? {
 /** The router's web API. Plain Java networking so it can be unit tested off-device. */
 class RouterApi(
     private val baseUrl: String,
+    private val type: ApiType = ApiType.UFI,
     private val open: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
 ) {
     fun login(account: String, password: String): Session {
+        if (type == ApiType.HIMI) {
+            val reply = himi(JSONObject().put("cmdid", "login").put("username", account).put("password", password), null)
+            val session = reply.optString("session")
+            if (reply.optString("reply") != "ok" || session.isEmpty()) {
+                throw RouterException("Sign-in failed. Check the account and password.")
+            }
+            return Session(session, "", "")
+        }
         val body = post("loginInfo/loginWithPwd2PC", mapOf("account" to account, "pwd" to password), null)
         val token = body.optString("token")
         // Some accounts (admin) get code 1 and no token. The router's own web page accepts that.
@@ -45,6 +54,12 @@ class RouterApi(
     }
 
     fun restart(session: Session) {
+        if (type == ApiType.HIMI) {
+            // "reboot" restarts. "freset" is factory reset: never make this a parameter.
+            val reply = himi(JSONObject().put("cmdid", "rebootcmd").put("params", "reboot"), session.token)
+            if (reply.optString("reply") != "ok") throw RouterException("The router refused to restart.")
+            return
+        }
         // type 0 = restart. type 1 is factory reset: never make this a parameter.
         val body = post("system/fun", mapOf("type" to "0"), session)
         if (body.optInt("code") != 1) {
@@ -82,25 +97,37 @@ class RouterApi(
     }
 
     private fun post(path: String, form: Map<String, String>, session: Session?): JSONObject {
-        val c = open(URL("$baseUrl/api/$path?locale=en"))
+        val headers = mutableMapOf("Content-Type" to "application/x-www-form-urlencoded;charset=UTF-8")
+        if (session != null) {
+            // "undefined" is what the router's web page sends when it has no value.
+            headers["authorization"] = session.token.ifEmpty { "undefined" }
+            headers["uid"] = session.userId.ifEmpty { "undefined" }
+            if (session.name.all { it.code in 32..126 }) headers["name"] = session.name.ifEmpty { "undefined" }
+        }
+        val data = form.entries.joinToString("&") {
+            "${URLEncoder.encode(it.key, "UTF-8")}=${URLEncoder.encode(it.value, "UTF-8")}"
+        }
+        return send("api/$path?locale=en", headers, data)
+    }
+
+    private fun himi(command: JSONObject, session: String?): JSONObject {
+        command.put("sessionId", session ?: JSONObject.NULL)
+        val headers = mapOf(
+            "Content-Type" to "application/json;charset=UTF-8",
+            "Authorization" to (session ?: "null"),
+        )
+        return send("himiapi/json", headers, command.toString())
+    }
+
+    private fun send(path: String, headers: Map<String, String>, data: String): JSONObject {
+        val c = open(URL("$baseUrl/$path"))
         try {
             c.requestMethod = "POST"
             c.connectTimeout = 5000
             c.readTimeout = 8000
             c.doOutput = true
             c.instanceFollowRedirects = false
-            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8")
-            if (session != null) {
-                // "undefined" is what the router's web page sends when it has no value.
-                c.setRequestProperty("authorization", session.token.ifEmpty { "undefined" })
-                c.setRequestProperty("uid", session.userId.ifEmpty { "undefined" })
-                if (session.name.all { it.code in 32..126 }) {
-                    c.setRequestProperty("name", session.name.ifEmpty { "undefined" })
-                }
-            }
-            val data = form.entries.joinToString("&") {
-                "${URLEncoder.encode(it.key, "UTF-8")}=${URLEncoder.encode(it.value, "UTF-8")}"
-            }
+            headers.forEach { (name, value) -> c.setRequestProperty(name, value) }
             c.outputStream.use { it.write(data.toByteArray()) }
             if (c.responseCode == 404) {
                 throw RouterException("This router isn't supported: it has no sign-in page the app knows (HTTP 404)")
