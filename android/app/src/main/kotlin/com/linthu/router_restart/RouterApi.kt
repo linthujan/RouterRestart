@@ -37,8 +37,12 @@ class RouterApi(
     fun login(account: String, password: String): Session {
         val body = post("loginInfo/loginWithPwd2PC", mapOf("account" to account, "pwd" to password), null)
         val token = body.optString("token")
-        if (body.optInt("code", 1) != 1 || token.isEmpty()) {
+        if (body.optInt("code", 1) != 1) {
             throw RouterException(body.optString("msg").ifEmpty { "Sign-in failed. Check the password." })
+        }
+        // Seen in the field: code 1 and a success message, but nothing to authorise a restart with.
+        if (token.isEmpty()) {
+            throw RouterException("The router accepted the sign-in but sent no session key. Check the account name (usually useradmin)")
         }
         return Session(token, body.optString("userId"), body.optString("nick"))
     }

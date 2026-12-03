@@ -70,6 +70,14 @@ class RouterApiTest {
     }
 
     @Test
+    fun successWithoutATokenIsExplained() {
+        loginReply = """{"code":1,"data":"","msg":"ok"}"""
+        val error = assertThrows(RouterException::class.java) { api.login("useradmin", "x") }
+        assertEquals("The router accepted the sign-in but sent no session key. Check the account name (usually useradmin)", error.message)
+        assertEquals(1, requests.size)
+    }
+
+    @Test
     fun wrongPasswordShowsTheRoutersMessage() {
         loginReply = """{"code":0,"msg":"Wrong password"}"""
         val error = assertThrows(RouterException::class.java) { api.login("admin", "x") }

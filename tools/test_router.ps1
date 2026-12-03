@@ -1,10 +1,14 @@
 # Checks sign-in against your router, then restarts it only if you type y.
-$base = 'http://192.168.100.1/api'
-$secure = Read-Host 'Router password (account: admin)' -AsSecureString
+# Usage: .\tools\test_router.ps1 [-Address 192.168.1.1] [-Account useradmin]
+param([string]$Address = '192.168.100.1', [string]$Account = 'admin')
+$base = "http://$Address/api"
+$secure = Read-Host "Router password (account: $Account)" -AsSecureString
 $password = [System.Net.NetworkCredential]::new('', $secure).Password
 
 $login = Invoke-RestMethod -Method Post -Uri "$base/loginInfo/loginWithPwd2PC?locale=en" -TimeoutSec 10 `
-    -Body @{ account = 'admin'; pwd = $password }
+    -Body @{ account = $Account; pwd = $password }
+# Field names only (plus code and msg), so the output is safe to share.
+Write-Host "Reply fields: $($login.PSObject.Properties.Name -join ', '); code=$($login.code) msg=$($login.msg)"
 if (-not $login.token) { Write-Host "Sign-in failed: $($login.msg)"; exit 1 }
 Write-Host 'Sign-in works.'
 

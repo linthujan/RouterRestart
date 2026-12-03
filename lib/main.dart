@@ -189,6 +189,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   Future<void> save() async {
+    // The keyboard would otherwise cover the result.
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       testing = true;
       status = '';
@@ -364,7 +366,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       ),
       onSubmitted: (_) => save(),
     ),
-    const SizedBox(height: 24),
+    const SizedBox(height: 16),
+    if (status.isNotEmpty)
+      Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Text(
+          status,
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        ),
+      ),
     FilledButton(
       onPressed: testing ? null : save,
       child: Text(testing ? 'Signing in…' : 'Test login and save'),
@@ -374,8 +385,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         onPressed: testing ? null : () => delete(edited!),
         child: const Text('Delete router'),
       ),
-    const SizedBox(height: 16),
-    Text(status, textAlign: TextAlign.center),
   ];
 
   List<Widget> mainView() => [
