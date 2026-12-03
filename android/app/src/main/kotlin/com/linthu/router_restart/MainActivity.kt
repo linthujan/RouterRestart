@@ -88,6 +88,24 @@ class MainActivity : FlutterActivity() {
                     }
                     result.success(null)
                 }
+                // Only these fixed addresses, so the screen can't be used to open anything else.
+                "openLink" -> {
+                    val repo = "https://github.com/linthujan/RouterRestart"
+                    val link = when (call.arguments as String) {
+                        "github" -> "https://github.com/linthujan"
+                        "linkedin" -> "https://www.linkedin.com/in/linthujan/"
+                        "instagram" -> "https://www.instagram.com/linthujan_v/"
+                        "source" -> repo
+                        "updates" -> "$repo/releases"
+                        "problem" -> "$repo/issues/new"
+                        "router" -> "$repo/issues/new?title=Router+support:+"
+                        else -> null
+                    }
+                    val opened = link != null && runCatching {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+                    }.isSuccess
+                    result.success(opened)
+                }
                 "save" -> RouterClient.save(
                     this, call.argument<String>("id"), call.argument<String>("name")!!,
                     call.argument<String>("host")!!, call.argument<String>("account")!!,

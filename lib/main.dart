@@ -396,7 +396,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 ? const Center(child: CircularProgressIndicator())
                 : ListView(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                  children: form ? setupView() : mainView(),
+                  children: [
+                    ...form ? setupView() : mainView(),
+                    const SizedBox(height: 24),
+                    credit(),
+                  ],
                 ),
       ),
     );
@@ -640,6 +644,55 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       ),
     );
   }
+
+  /// Who made the app; tapping it shows their links.
+  Widget credit() => Center(
+    child: TextButton.icon(
+      onPressed: () {
+        cancelCountdown();
+        showAbout();
+      },
+      icon: const Icon(Icons.code),
+      label: const Text('Developed by Linthujan'),
+    ),
+  );
+
+  Future<void> showAbout() => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder:
+        (context) => SafeArea(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Developed by Linthujan',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 8),
+                // The keys match the fixed addresses on the Android side.
+                for (final (key, icon, title) in const [
+                  ('github', Icons.person_outline, 'GitHub'),
+                  ('linkedin', Icons.work_outline, 'LinkedIn'),
+                  ('instagram', Icons.photo_camera_outlined, 'Instagram'),
+                  ('source', Icons.code, 'Source code'),
+                  ('updates', Icons.system_update_outlined, 'Check for updates'),
+                  ('problem', Icons.bug_report_outlined, 'Report a problem'),
+                  ('router', Icons.add_circle_outline, 'Request router support'),
+                ])
+                  ListTile(
+                    leading: Icon(icon),
+                    title: Text(title),
+                    trailing: const Icon(Icons.open_in_new),
+                    onTap: () => router.invokeMethod('openLink', key),
+                  ),
+              ],
+            ),
+          ),
+        ),
+  );
 
   List<Widget> mainView() => [
     Card(

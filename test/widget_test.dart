@@ -54,6 +54,17 @@ void main() {
     expect(find.textContaining('Android only'), findsOneWidget);
   });
 
+  testWidgets('the developer credit shows links', (tester) async {
+    mock(tester);
+    await tester.pumpWidget(const App());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Developed by Linthujan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Source code'));
+    expect(calls.last.method, 'openLink');
+    expect(calls.last.arguments, 'source');
+  });
+
   testWidgets('first run shows setup and never restarts', (tester) async {
     mock(tester, saved: false);
     await tester.pumpWidget(const App());
