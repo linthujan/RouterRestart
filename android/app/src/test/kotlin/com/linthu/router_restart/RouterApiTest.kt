@@ -158,6 +158,13 @@ class RouterApiTest {
     }
 
     @Test
+    fun knowsThe4gUfiAsAHimiRouter() {
+        assertTrue(isSupported("4G UFI"))
+        assertEquals(ApiType.HIMI, apiType("4G UFI"))
+        assertTrue(needsSignIn("4G UFI"))
+    }
+
+    @Test
     fun picksTheProfileOfTheConnectedRouter() {
         fun saved(id: String, ssid: String, bssid: String, model: String = "4G MIFI") =
             Profile(id, id, "192.168.0.1", "admin", "", model = model, ssid = ssid, bssids = listOf(bssid))

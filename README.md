@@ -26,6 +26,7 @@ The model is the title of the router's web page.
 |---|---|---|
 | `UFI-JZ_V3.0.0` | 4G USB / pocket router | Not needed |
 | `4G MIFI` | HiMILink pocket router | Account and password |
+| `4G UFI` | HiMILink router | Account and password |
 
 Other models are detected and shown as **Not supported yet**, with a button that opens the router's web page. No password is sent to them. You can [add your model](#add-your-router).
 

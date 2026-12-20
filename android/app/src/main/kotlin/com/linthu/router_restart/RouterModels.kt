@@ -12,6 +12,8 @@ private val MODELS = listOf(
     RouterModel("UFI-JZ_V3.0.0", ApiType.UFI, needsSignIn = false),
     // HiMILink pocket router.
     RouterModel("4G MIFI", ApiType.HIMI, needsSignIn = true),
+    // Same HiMILink web API as "4G MIFI".
+    RouterModel("4G UFI", ApiType.HIMI, needsSignIn = true),
 )
 
 fun isSupported(model: String?): Boolean = MODELS.any { it.title == model }
